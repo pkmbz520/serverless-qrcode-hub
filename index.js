@@ -113,9 +113,7 @@ async function sha256Hex(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
-async function createSessionToken(env) {
-  return hmac('admin-session', getSessionSecret(env));
-}
+
 
 function getCookieValue(cookieHeader, name) {
   if (!cookieHeader) {
@@ -131,20 +129,37 @@ function getCookieValue(cookieHeader, name) {
   return '';
 }
 
-async function verifyAuthCookie(request, env) {
-  const currentToken = getCookieValue(request.headers.get('Cookie') || '', SESSION_COOKIE);
-  if (!currentToken) {
-    return false;
-  }
-  const expectedToken = await createSessionToken(env);
-  return currentToken === expectedToken;
+async function createSessionToken(payload, env) {
+  const body = toBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
+  const sig = await hmac(body, getSessionSecret(env));
+  return `${body}.${sig}`;
 }
 
-async function setAuthCookie(env) {
-  const token = await createSessionToken(env);
+async function verifySession(request, env) {
+  const token = getCookieValue(request.headers.get('Cookie') || '', SESSION_COOKIE);
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  const expected = await hmac(body, getSessionSecret(env));
+  if (sig !== expected) return null;
+  try {
+    const raw = atob(body.replace(/-/g, '+').replace(/_/g, '/'));
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function setAuthCookie(payload, env) {
+  const token = await createSessionToken(payload, env);
   return {
     'Set-Cookie': `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MAX_AGE}`,
   };
+}
+
+async function verifyAuthCookie(request, env) {
+  return Boolean(await verifySession(request, env));
 }
 
 function clearAuthCookie() {
@@ -943,16 +958,87 @@ function createWechatHtml(mapping) {
 }
 
 async function handleApi(request, env, ctx, url, path) {
+   if (path === 'api/register' && request.method === 'POST') {
+    try {
+      const body = await readRequestJson(request);
+      const username = String(body.username || '').trim();
+      const password = String(body.password || '').trim();
+      const inviteCode = String(body.inviteCode || '').trim().toUpperCase();
+
+      if (!username || !password || !inviteCode) {
+        throw new AppError('用户名、密码和注册码不能为空');
+      }
+      if (username.length < 2 || username.length > 20) {
+        throw new AppError('用户名长度需在 2-20 个字符之间');
+      }
+      if (password.length < 6) {
+        throw new AppError('密码长度不能少于 6 位');
+      }
+
+      const invite = await DB.prepare(
+        'SELECT * FROM invite_codes WHERE code = ? AND enabled = 1 AND used_by IS NULL'
+      ).bind(inviteCode).first();
+
+      if (!invite) {
+        throw new AppError('注册码无效或已被使用', 400, 'INVALID_INVITE_CODE');
+      }
+      if (invite.expires_at && new Date(invite.expires_at) < new Date()) {
+        throw new AppError('注册码已过期', 400, 'INVITE_CODE_EXPIRED');
+      }
+
+      const exists = await DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
+      if (exists) {
+        throw new AppError('用户名已存在', 409, 'USERNAME_EXISTS');
+      }
+
+      const passwordHash = await sha256Hex(password);
+      const res = await DB.prepare(
+        `INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'user')`
+      ).bind(username, passwordHash).run();
+
+      const userId = res.meta?.last_row_id;
+      await DB.prepare(
+        'UPDATE invite_codes SET used_by = ?, used_at = ? WHERE code = ?'
+      ).bind(userId, new Date().toISOString(), inviteCode).run();
+
+      return json({ success: true, username }, 201);
+    } catch (error) {
+      return errorResponse(error);
+    }
+  }
+
   if (path === 'api/login') {
     if (request.method !== 'POST') {
       return json({ error: 'Method Not Allowed' }, 405);
     }
     try {
       const body = await readRequestJson(request);
-      if (String(body.password || '') !== String(env.PASSWORD || '')) {
-        throw new AppError('密码错误，请重试', 401, 'UNAUTHORIZED');
+      const username = String(body.username || '').trim();
+      const password = String(body.password || '').trim();
+
+      // 兼容旧版：如果只填密码且等于环境变量 PASSWORD，按管理员登录
+      if (!username && password && String(password) === String(env.PASSWORD || '')) {
+        const admin = await DB.prepare('SELECT id, username, role FROM users WHERE role = ? ORDER BY id ASC LIMIT 1').bind('admin').first();
+        const payload = { userId: admin?.id || 1, username: admin?.username || ADMIN_USERNAME, role: 'admin' };
+        return json({ success: true, ...payload }, 200, await setAuthCookie(payload, env));
       }
-      return json({ success: true }, 200, await setAuthCookie(env));
+
+      if (!username || !password) {
+        throw new AppError('用户名和密码不能为空');
+      }
+
+      const user = await DB.prepare('SELECT * FROM users WHERE username = ?').bind(username).first();
+      if (!user) {
+        throw new AppError('用户名或密码错误', 401, 'UNAUTHORIZED');
+      }
+
+      const passwordHash = await sha256Hex(password);
+      if (passwordHash !== user.password_hash) {
+        throw new AppError('用户名或密码错误', 401, 'UNAUTHORIZED');
+      }
+
+      const payload = { userId: user.id, username: user.username, role: user.role || 'user' };
+      return json({ success: true, ...payload }, 200, await setAuthCookie(payload, env));
     } catch (error) {
       return errorResponse(error);
     }
@@ -965,17 +1051,21 @@ async function handleApi(request, env, ctx, url, path) {
     return json({ success: true }, 200, clearAuthCookie());
   }
 
-  if (path === 'api/session') {
-    const authenticated = await verifyAuthCookie(request, env);
-    if (!authenticated) {
+   if (path === 'api/session') {
+    const session = await verifySession(request, env);
+    if (!session) {
       return json({ error: 'Unauthorized', authenticated: false }, 401);
     }
-    return json({ authenticated: true });
+    return json({ authenticated: true, userId: session.userId, username: session.username, role: session.role });
   }
 
-  if (!(await verifyAuthCookie(request, env))) {
+  const session = await verifySession(request, env);
+  if (!session) {
     return json({ error: 'Unauthorized' }, 401);
   }
+  const isAdmin = session.role === 'admin';
+  const userId = session.userId;
+  const filterUserId = isAdmin ? null : userId;
 
   try {
     if (path === 'api/dashboard' && request.method === 'GET') {
