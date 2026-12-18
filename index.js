@@ -16,6 +16,8 @@ const RESERVED_PATHS = new Set([
 ]);
 
 const SESSION_COOKIE = 'token';
+const INVITE_CODE_COOKIE = 'invite';
+const ADMIN_USERNAME = 'pkmbz';
 const SESSION_MAX_AGE = 60 * 60 * 24;
 const EXPIRING_DAYS = 3;
 const EXPIRED_RETENTION_DAYS = 30;
@@ -107,7 +109,10 @@ async function hmac(value, secret) {
   const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value));
   return toBase64Url(signature);
 }
-
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 async function createSessionToken(env) {
   return hmac('admin-session', getSessionSecret(env));
 }
@@ -499,6 +504,32 @@ async function initDatabase() {
   await DB.prepare('CREATE INDEX IF NOT EXISTS idx_mappings_enabled_expiry ON mappings(enabled, expiry)').run();
   await DB.prepare('CREATE INDEX IF NOT EXISTS idx_mappings_visit_count ON mappings(visit_count)').run();
   await DB.prepare('CREATE INDEX IF NOT EXISTS idx_mappings_is_wechat ON mappings(isWechat)').run();
+    // 新增：确保 users 和 invite_codes 表存在，并自动初始化管理员 pkmbz
+  await DB.prepare(`CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT DEFAULT 'user',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+
+  await DB.prepare(`CREATE TABLE IF NOT EXISTS invite_codes (
+    code TEXT PRIMARY KEY,
+    used_by INTEGER,
+    used_at TEXT,
+    expires_at TEXT,
+    enabled INTEGER DEFAULT 1
+  )`).run();
+
+  const adminRow = await DB.prepare('SELECT id FROM users WHERE username = ?').bind(ADMIN_USERNAME).first();
+  if (!adminRow) {
+    const hash = await sha256Hex('zhoujie520');
+    await DB.prepare(`INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'admin')`)
+      .bind(ADMIN_USERNAME, hash).run();
+  }
+
+  await DB.prepare(`UPDATE mappings SET user_id = (SELECT id FROM users WHERE username = ?) WHERE user_id IS NULL`)
+    .bind(ADMIN_USERNAME).run();
 }
 
 async function getMappingByPath(path) {
