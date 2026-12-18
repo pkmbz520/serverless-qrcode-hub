@@ -596,7 +596,7 @@ async function createMapping(payload, options = {}) {
     await DB.prepare(`
            INSERT INTO mappings (
         path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, updated_at, user_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
       mapping.path,
       mapping.target,
