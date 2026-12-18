@@ -570,6 +570,7 @@ async function createMapping(payload, options = {}) {
   const mapping = normalizeMappingPayload(payload, { includeMeta: options.includeMeta });
   await ensurePathAvailable(mapping.path);
   const userId = options.userId || null;
+
   if (options.includeMeta) {
     await DB.prepare(`
       INSERT INTO mappings (
@@ -590,13 +591,13 @@ async function createMapping(payload, options = {}) {
       mapping.lastVisitedAt,
       mapping.createdAt || new Date().toISOString(),
       mapping.updatedAt || mapping.createdAt || new Date().toISOString(),
-          options.userId || null,
+      userId
     ).run();
-    } else {
+  } else {
     await DB.prepare(`
-           INSERT INTO mappings (
+      INSERT INTO mappings (
         path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, updated_at, user_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
       mapping.path,
       mapping.target,
