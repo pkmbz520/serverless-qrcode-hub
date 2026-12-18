@@ -425,12 +425,15 @@ function parseListParams(searchParams) {
   return { page, pageSize, query, status, type, sortBy, sortOrder };
 }
 
-function buildFilterQuery(filters) {
+function buildFilterQuery(filters, userId = null) {
   const where = [`path NOT IN (${Array.from(RESERVED_PATHS).map(() => '?').join(',')})`];
   const bindings = Array.from(RESERVED_PATHS);
   const today = getChinaDate();
   const expiringLimit = getChinaDate(EXPIRING_DAYS);
-
+  if (userId) {
+    where.push('user_id = ?');
+    bindings.push(userId);
+  }
   if (filters.query) {
     const keyword = `%${filters.query}%`;
     where.push(`(
@@ -566,13 +569,13 @@ async function ensurePathAvailable(path, originalPath = '') {
 async function createMapping(payload, options = {}) {
   const mapping = normalizeMappingPayload(payload, { includeMeta: options.includeMeta });
   await ensurePathAvailable(mapping.path);
-
+  const userId = options.userId || null;
   if (options.includeMeta) {
     await DB.prepare(`
       INSERT INTO mappings (
         path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml,
-        visit_count, last_visited_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        visit_count, last_visited_at, created_at, updated_at, user_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
       mapping.path,
       mapping.target,
@@ -586,12 +589,14 @@ async function createMapping(payload, options = {}) {
       mapping.visitCount,
       mapping.lastVisitedAt,
       mapping.createdAt || new Date().toISOString(),
-      mapping.updatedAt || mapping.createdAt || new Date().toISOString()
+      mapping.updatedAt || mapping.createdAt || new Date().toISOString(),
+          options.userId || null,
     ).run();
-  } else {
+    } else {
     await DB.prepare(`
-      INSERT INTO mappings (path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           INSERT INTO mappings (
+        path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, updated_at, user_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
       mapping.path,
       mapping.target,
@@ -602,22 +607,27 @@ async function createMapping(payload, options = {}) {
       mapping.qrCodeData,
       mapping.announcementHtml,
       mapping.hintHtml,
-      new Date().toISOString()
+      new Date().toISOString(),
+      userId
     ).run();
   }
 
   return getMappingByPath(mapping.path);
 }
 
-async function updateMapping(payload) {
+async function updateMapping(payload, userId = null, isAdmin = false) {
   const originalPath = normalizePath(payload.originalPath);
   if (!originalPath) {
     throw new AppError('原短链名不能为空');
   }
 
   const current = await getMappingByPath(originalPath);
-  if (!current) {
+    if (!current) {
     throw new AppError('映射不存在', 404, 'NOT_FOUND');
+  }
+
+  if (!isAdmin && current.userId !== userId) {
+    throw new AppError('无权操作', 403, 'FORBIDDEN');
   }
 
   const mapping = normalizeMappingPayload(payload);
@@ -652,7 +662,7 @@ async function updateMapping(payload) {
   return getMappingByPath(mapping.path);
 }
 
-async function deleteMapping(path) {
+async function deleteMapping(path, userId = null, isAdmin = false) {
   const normalizedPath = normalizePath(path);
   if (!normalizedPath) {
     throw new AppError('短链名不能为空');
@@ -661,14 +671,18 @@ async function deleteMapping(path) {
     throw new AppError('系统保留的短链名无法删除');
   }
   const existing = await getMappingByPath(normalizedPath);
-  if (!existing) {
+    if (!existing) {
     throw new AppError('映射不存在', 404, 'NOT_FOUND');
+  }
+
+  if (!isAdmin && existing.userId !== userId) {
+    throw new AppError('无权操作', 403, 'FORBIDDEN');
   }
   await DB.prepare('DELETE FROM mappings WHERE path = ?').bind(normalizedPath).run();
   return existing;
 }
 
-async function bulkDeleteMappings(paths) {
+async function bulkDeleteMappings(paths, userId = null, isAdmin = false) {
   if (!Array.isArray(paths) || paths.length === 0) {
     throw new AppError('请选择至少一个短链');
   }
@@ -676,12 +690,22 @@ async function bulkDeleteMappings(paths) {
   const failures = [];
   const removable = [];
 
-  for (const path of normalized) {
-    if (RESERVED_PATHS.has(path)) {
-      failures.push({ path, error: '系统保留的短链无法删除' });
-      continue;
+     for (const path of normalized) {
+      if (RESERVED_PATHS.has(path)) {
+        failures.push({ path, error: '系统保留的短链无法删除' });
+        continue;
+      }
+      const existing = await getMappingByPath(path);
+      if (!existing) {
+        failures.push({ path, error: '映射不存在' });
+        continue;
+      }
+      if (!isAdmin && existing.userId !== userId) {
+        failures.push({ path, error: '无权操作' });
+        continue;
+      }
+      removable.push(path);
     }
-    removable.push(path);
   }
 
   if (removable.length > 0) {
@@ -696,8 +720,8 @@ async function bulkDeleteMappings(paths) {
   };
 }
 
-async function listMappings(filters) {
-  const { where, bindings } = buildFilterQuery(filters);
+async function listMappings(filters, userId = null) {
+    const { where, bindings } = buildFilterQuery(filters, userId);
   const sortBy = SORT_FIELD_MAP[filters.sortBy] || SORT_FIELD_MAP.created_at;
   const sortOrder = filters.sortOrder === 'asc' ? 'ASC' : 'DESC';
   const offset = (filters.page - 1) * filters.pageSize;
@@ -734,7 +758,7 @@ async function listMappings(filters) {
   };
 }
 
-async function getExpiringMappings() {
+async function getExpiringMappings(userId = null) {
   const expiring = await listMappings({
     page: 1,
     pageSize: MAX_PAGE_SIZE,
@@ -743,8 +767,8 @@ async function getExpiringMappings() {
     type: 'all',
     sortBy: 'expiry',
     sortOrder: 'asc',
-  });
-  const expired = await listMappings({
+  }, userId);
+    const expired = await listMappings({
     page: 1,
     pageSize: MAX_PAGE_SIZE,
     query: '',
@@ -752,18 +776,20 @@ async function getExpiringMappings() {
     type: 'all',
     sortBy: 'expiry',
     sortOrder: 'asc',
-  });
+  }, userId);
   return {
     expiring: expiring.items,
     expired: expired.items,
   };
 }
 
-async function getDashboard() {
+async function getDashboard(userId = null) {
   const today = getChinaDate();
   const expiringLimit = getChinaDate(EXPIRING_DAYS);
   const bindings = Array.from(RESERVED_PATHS);
   const reservedPlaceholders = bindings.map(() => '?').join(',');
+  const userCondition = userId ? ' AND user_id = ?' : '';
+  const userBindings = userId ? [userId] : [];
 
   const stats = await DB.prepare(`
     SELECT
@@ -775,16 +801,16 @@ async function getDashboard() {
       SUM(CASE WHEN isWechat = 1 THEN 1 ELSE 0 END) AS wechat_total,
       SUM(COALESCE(visit_count, 0)) AS visit_total
     FROM mappings
-    WHERE path NOT IN (${reservedPlaceholders})
-  `).bind(today, today, expiringLimit, ...bindings).first();
+    WHERE path NOT IN (${reservedPlaceholders})${userCondition}
+  `).bind(today, today, expiringLimit, ...bindings, ...userBindings).first();
 
   const topVisited = await DB.prepare(`
     SELECT path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at
     FROM mappings
-    WHERE path NOT IN (${reservedPlaceholders})
+    WHERE path NOT IN (${reservedPlaceholders})${userCondition}
     ORDER BY visit_count DESC, updated_at DESC
     LIMIT 5
-  `).bind(...bindings).all();
+  `).bind(...bindings, ...userBindings).all();
 
   return {
     total: Number(stats?.total || 0),
@@ -798,19 +824,21 @@ async function getDashboard() {
   };
 }
 
-async function exportMappings() {
+async function exportMappings(userId = null) {
   const bindings = Array.from(RESERVED_PATHS);
   const placeholders = bindings.map(() => '?').join(',');
+  const userCondition = userId ? ' AND user_id = ?' : '';
+  const userBindings = userId ? [userId] : [];
   const rows = await DB.prepare(`
     SELECT path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at
     FROM mappings
-    WHERE path NOT IN (${placeholders})
+    WHERE path NOT IN (${placeholders})${userCondition}
     ORDER BY created_at DESC
-  `).bind(...bindings).all();
+  `).bind(...bindings, ...userBindings).all();
   return (rows.results || []).map(serializeMapping);
 }
 
-async function importMappings(items) {
+async function importMappings(items, userId = null) {
   if (!Array.isArray(items) || items.length === 0) {
     throw new AppError('导入数据不能为空');
   }
@@ -820,7 +848,7 @@ async function importMappings(items) {
 
   for (const item of items) {
     try {
-      await createMapping(item, { includeMeta: true });
+      await createMapping(item, { includeMeta: true, userId });
       successCount += 1;
     } catch (error) {
       failures.push({
@@ -1069,19 +1097,19 @@ async function handleApi(request, env, ctx, url, path) {
 
   try {
     if (path === 'api/dashboard' && request.method === 'GET') {
-      return json(await getDashboard());
+           return json(await getDashboard(filterUserId));
     }
 
     if (path === 'api/expiring-mappings' && request.method === 'GET') {
-      return json(await getExpiringMappings());
+            return json(await getExpiringMappings(filterUserId));
     }
 
     if (path === 'api/mappings' && request.method === 'GET') {
-      return json(await listMappings(parseListParams(url.searchParams)));
+            return json(await listMappings(parseListParams(url.searchParams), filterUserId));
     }
 
     if (path === 'api/mappings/export' && request.method === 'GET') {
-      const exported = await exportMappings();
+            const exported = await exportMappings(filterUserId);
       const filename = `mappings-${getChinaDate().replace(/-/g, '')}.json`;
       return new Response(JSON.stringify({ items: exported }, null, 2), {
         headers: {
@@ -1095,12 +1123,12 @@ async function handleApi(request, env, ctx, url, path) {
     if (path === 'api/mappings/import' && request.method === 'POST') {
       const body = await readRequestJson(request);
       const items = Array.isArray(body) ? body : body.items;
-      return json(await importMappings(items));
+            return json(await importMappings(items, userId));
     }
 
-    if (path === 'api/mappings/bulk-delete' && request.method === 'POST') {
+        if (path === 'api/mappings/bulk-delete' && request.method === 'POST') {
       const body = await readRequestJson(request);
-      return json(await bulkDeleteMappings(body.paths));
+      return json(await bulkDeleteMappings(body.paths, userId, isAdmin));
     }
 
     if (path === 'api/mapping') {
@@ -1113,21 +1141,76 @@ async function handleApi(request, env, ctx, url, path) {
         if (!mapping) {
           throw new AppError('映射不存在', 404, 'NOT_FOUND');
         }
+        if (!isAdmin && mapping.userId !== userId) {
+          throw new AppError('无权访问', 403, 'FORBIDDEN');
+        }
         return json(mapping);
       }
 
       if (request.method === 'POST') {
-        return json(await createMapping(await readRequestJson(request)), 201);
+        return json(await createMapping(await readRequestJson(request), { userId }), 201);
       }
 
       if (request.method === 'PUT') {
-        return json(await updateMapping(await readRequestJson(request)));
+        return json(await updateMapping(await readRequestJson(request), userId, isAdmin));
       }
 
       if (request.method === 'DELETE') {
         const body = await readRequestJson(request);
-        return json(await deleteMapping(body.path));
+        return json(await deleteMapping(body.path, userId, isAdmin));
       }
+    }
+
+    // ===== 管理员专用接口 =====
+    if (path === 'api/admin/invite-codes' && request.method === 'GET') {
+      if (!isAdmin) throw new AppError('无权访问', 403, 'FORBIDDEN');
+      const rows = await DB.prepare(`
+        SELECT i.*, u.username AS used_by_username
+        FROM invite_codes i
+        LEFT JOIN users u ON i.used_by = u.id
+        ORDER BY i.used_at DESC, i.code ASC
+      `).all();
+      return json({ items: rows.results || [] });
+    }
+
+    if (path === 'api/admin/invite-codes' && request.method === 'POST') {
+      if (!isAdmin) throw new AppError('无权访问', 403, 'FORBIDDEN');
+      const body = await readRequestJson(request).catch(() => ({}));
+      const count = Math.min(Math.max(Number(body.count || 1) || 1, 1), 20);
+      const days = Math.min(Math.max(Number(body.expireDays || 7) || 7, 1), 365);
+      const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+      const generated = [];
+      for (let i = 0; i < count; i++) {
+        const code = crypto.randomUUID().slice(0, 8).toUpperCase();
+        await DB.prepare('INSERT INTO invite_codes (code, expires_at, enabled) VALUES (?, ?, 1)')
+          .bind(code, expiresAt).run();
+        generated.push({ code, expiresAt });
+      }
+      return json({ items: generated }, 201);
+    }
+
+    if (path === 'api/admin/users' && request.method === 'GET') {
+      if (!isAdmin) throw new AppError('无权访问', 403, 'FORBIDDEN');
+      const rows = await DB.prepare(`
+        SELECT u.id, u.username, u.role, u.created_at,
+          (SELECT COUNT(*) FROM mappings m WHERE m.user_id = u.id) AS mapping_count,
+          (SELECT COALESCE(SUM(visit_count), 0) FROM mappings m WHERE m.user_id = u.id) AS total_visits
+        FROM users u
+        ORDER BY u.id ASC
+      `).all();
+      return json({ items: rows.results || [] });
+    }
+
+    if (path === 'api/admin/mappings' && request.method === 'GET') {
+      if (!isAdmin) throw new AppError('无权访问', 403, 'FORBIDDEN');
+      const rows = await DB.prepare(`
+        SELECT m.*, u.username AS owner_username
+        FROM mappings m
+        LEFT JOIN users u ON m.user_id = u.id
+        WHERE m.path NOT IN (${Array.from(RESERVED_PATHS).map(() => '?').join(',')})
+        ORDER BY m.created_at DESC
+      `).bind(...Array.from(RESERVED_PATHS)).all();
+      return json({ items: (rows.results || []).map(serializeMapping) });
     }
 
     return json({ error: 'Not Found' }, 404);
