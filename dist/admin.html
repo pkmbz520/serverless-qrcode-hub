@@ -18,6 +18,11 @@
     body {
       min-height: 100vh;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    button, a, .btn, label {
+      touch-action: manipulation;
     }
     .dropzone {
       transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
@@ -85,11 +90,27 @@
       color: #2563eb;
       text-decoration: underline;
     }
+    html, body {
+      overflow-x: hidden;
+      max-width: 100%;
+    }
     @media (max-width: 640px) {
       .modal-box-responsive {
         width: calc(100vw - 1rem);
         max-height: calc(100vh - 1rem);
         padding: 1.25rem;
+      }
+      /* 表格窄屏横向滚动，避免列被压成竖排 */
+      .table-scroll {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      .table-scroll table {
+        min-width: 560px;
+      }
+      /* 操作按钮保证触控高度 */
+      .card-body .btn {
+        min-height: 2.5rem;
       }
     }
   </style>
@@ -323,14 +344,18 @@
             </div>
             <button id="invite-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
           </div>
-          <div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <div class="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
             <label class="form-control">
               <span class="label-text mb-2">注册码</span>
               <input id="invite-code" type="text" class="input input-bordered w-full" placeholder="例如 ABC123">
             </label>
             <label class="form-control">
-              <span class="label-text mb-2">有效期（留空 = 永久）</span>
+              <span class="label-text mb-2">注册码有效期（留空 = 永久）</span>
               <input id="invite-expire" type="date" class="input input-bordered w-full">
+            </label>
+            <label class="form-control">
+              <span class="label-text mb-2">账号期限（天，留空 = 永久）</span>
+              <input id="invite-account-days" type="number" min="1" class="input input-bordered w-full" placeholder="例如 30">
             </label>
             <div class="flex items-center gap-3">
               <label class="label cursor-pointer justify-start gap-2 p-0">
@@ -340,12 +365,13 @@
               <button id="invite-save-btn" type="button" class="btn btn-primary">保存</button>
             </div>
           </div>
-          <div class="overflow-x-auto">
+          <div class="overflow-x-auto table-scroll">
             <table class="table table-zebra w-full">
               <thead>
                 <tr>
                   <th>注册码</th>
-                  <th>有效期</th>
+                  <th>注册码有效期</th>
+                  <th>账号期限</th>
                   <th>状态</th>
                   <th>使用人</th>
                   <th>使用时间</th>
@@ -367,7 +393,7 @@
             </div>
             <button id="user-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
           </div>
-          <div class="overflow-x-auto">
+          <div class="overflow-x-auto table-scroll">
             <table class="table table-zebra w-full">
               <thead>
                 <tr>
@@ -375,6 +401,7 @@
                   <th>用户名</th>
                   <th>角色</th>
                   <th>状态</th>
+                  <th>有效期</th>
                   <th>创建时间</th>
                   <th>操作</th>
                 </tr>
@@ -605,8 +632,8 @@
     </main>
   </div>
 
-  <script src="/qr-code-styling.js"></script>
-  <script src="/zxing.js"></script>
+  <script defer src="/qr-code-styling.js"></script>
+  <script defer src="/zxing.js"></script>
   <script>
     const state = {
       page: 1,
@@ -646,7 +673,7 @@
         'qr-dots-style', 'qr-download', 'edit-modal', 'edit-name', 'edit-path', 'edit-target', 'edit-expiry', 'edit-enabled', 'edit-wechat', 'edit-announcement-editor', 'edit-hint-editor',
         'edit-upload-btn', 'edit-qr-file', 'edit-qr-result', 'edit-decoded-text', 'edit-qr-code-data', 'edit-save-btn', 'delete-modal',
         'delete-message', 'delete-confirm-btn',
-        'invitePanel', 'invite-code', 'invite-expire', 'invite-enabled', 'invite-save-btn', 'invite-load-btn', 'invite-list',
+        'invitePanel', 'invite-code', 'invite-expire', 'invite-account-days', 'invite-enabled', 'invite-save-btn', 'invite-load-btn', 'invite-list',
         'userPanel', 'user-list', 'user-load-btn'
       ];
       for (const id of ids) {
@@ -1249,15 +1276,17 @@
           expired: ['已过期', 'badge-error']
         }[status];
         const usedBy = item.used_name || (item.used_by ? `ID ${item.used_by}` : '-');
+        const accountDays = item.account_days ? `${item.account_days} 天` : '永久';
         return `<tr>
           <td class="font-mono">${escapeHtml(item.code)}</td>
           <td>${escapeHtml(item.expires_at || '永久')}</td>
+          <td>${escapeHtml(accountDays)}</td>
           <td><span class="badge ${meta[1]} badge-outline">${meta[0]}</span></td>
           <td>${escapeHtml(usedBy)}</td>
           <td>${escapeHtml(formatDateTime(item.used_at))}</td>
         </tr>`;
       }).join('');
-      elements['invite-list'].innerHTML = rows || `<tr><td colspan="5" class="text-center opacity-60">暂无邀请码</td></tr>`;
+      elements['invite-list'].innerHTML = rows || `<tr><td colspan="6" class="text-center opacity-60">暂无邀请码</td></tr>`;
     }
 
     async function loadInviteCodes() {
@@ -1268,15 +1297,22 @@
     async function saveInviteCode() {
       const code = elements['invite-code'].value.trim().toUpperCase();
       const expiresAt = elements['invite-expire'].value || null;
+      const accountDaysRaw = elements['invite-account-days'].value.trim();
+      const accountDays = accountDaysRaw ? Number(accountDaysRaw) : null;
       const enabled = elements['invite-enabled'].checked;
       if (!code) {
         showAlert('请输入注册码');
         return;
       }
-      await request('/api/invite-code', { method: 'POST', body: { code, expiresAt, enabled } });
+      if (accountDaysRaw && (!Number.isFinite(accountDays) || accountDays < 1)) {
+        showAlert('账号期限天数需为不小于 1 的数字');
+        return;
+      }
+      await request('/api/invite-code', { method: 'POST', body: { code, expiresAt, accountDays, enabled } });
       showAlert('注册码已保存', 'success');
       elements['invite-code'].value = '';
       elements['invite-expire'].value = '';
+      elements['invite-account-days'].value = '';
       elements['invite-enabled'].checked = true;
       await loadInviteCodes();
     }
@@ -1288,6 +1324,7 @@
 
     /* ===== 用户管理：仅管理员 ===== */
     function renderUsers(list) {
+      const today = new Date().toISOString().slice(0, 10);
       const rows = (list || []).map((item) => {
         const isAdmin = item.role === 'admin';
         const disabled = item.disabled === 1 || item.disabled === true;
@@ -1296,19 +1333,41 @@
           : ['正常', 'badge-success'];
         const roleMeta = isAdmin ? ['管理员', 'badge-primary'] : ['普通用户', 'badge-ghost'];
         const isSelf = state.username && item.username === state.username;
-        const actionBtn = isSelf
-          ? '<span class="text-xs opacity-50">当前账号</span>'
-          : `<button type="button" class="btn btn-xs ${disabled ? 'btn-success' : 'btn-error'}" data-action="toggle-user" data-id="${item.id}" data-username="${escapeHtml(item.username)}">${disabled ? '启用' : '禁用'}</button>`;
+
+        let expireText = '永久';
+        let expireClass = '';
+        if (item.expire_at) {
+          const day = item.expire_at.slice(0, 10);
+          expireText = day;
+          if (day < today) {
+            expireClass = 'text-error';
+            expireText = `${day}（已过期）`;
+          }
+        }
+
+        const canManage = !isSelf && !isAdmin;
+        let actions = '<span class="text-xs opacity-50">当前账号</span>';
+        if (canManage) {
+          actions = [
+            `<button type="button" class="btn btn-xs ${disabled ? 'btn-success' : 'btn-error'}" data-action="toggle-user" data-id="${item.id}" data-username="${escapeHtml(item.username)}">${disabled ? '启用' : '禁用'}</button>`,
+            `<button type="button" class="btn btn-xs btn-outline" data-action="set-expire" data-id="${item.id}" data-username="${escapeHtml(item.username)}" data-expire="${escapeHtml(item.expire_at || '')}">有效期</button>`,
+            `<button type="button" class="btn btn-xs btn-error btn-outline" data-action="delete-user" data-id="${item.id}" data-username="${escapeHtml(item.username)}">删除</button>`
+          ].join(' ');
+        } else if (isAdmin) {
+          actions = '<span class="text-xs opacity-50">管理员</span>';
+        }
+
         return `<tr>
           <td>${escapeHtml(item.id)}</td>
           <td class="font-mono">${escapeHtml(item.username)}</td>
           <td><span class="badge ${roleMeta[1]} badge-outline">${roleMeta[0]}</span></td>
           <td><span class="badge ${statusMeta[1]} badge-outline">${statusMeta[0]}</span></td>
+          <td class="${expireClass}">${escapeHtml(expireText)}</td>
           <td>${escapeHtml(formatDateTime(item.created_at))}</td>
-          <td>${actionBtn}</td>
+          <td><div class="flex flex-wrap gap-2">${actions}</div></td>
         </tr>`;
       }).join('');
-      elements['user-list'].innerHTML = rows || `<tr><td colspan="6" class="text-center opacity-60">暂无用户</td></tr>`;
+      elements['user-list'].innerHTML = rows || `<tr><td colspan="7" class="text-center opacity-60">暂无用户</td></tr>`;
     }
 
     async function loadUsers() {
@@ -1328,12 +1387,54 @@
       }
     }
 
+    async function setUserExpire(userId, username, currentExpire) {
+      const input = window.prompt(`设置账号「${username}」的有效期（格式 YYYY-MM-DD，留空表示永久）：`, currentExpire || '');
+      if (input === null) return;
+      const trimmed = input.trim();
+      let expireAt = null;
+      if (trimmed) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+          showAlert('日期格式不正确，应为 YYYY-MM-DD');
+          return;
+        }
+        expireAt = trimmed;
+      }
+      try {
+        await request('/api/users/set-expire', { method: 'POST', body: { id: userId, expireAt } });
+        showAlert(expireAt ? `有效期已设为 ${expireAt}` : '已改为永久有效', 'success');
+        await loadUsers();
+      } catch (error) {
+        showAlert(error.message || '操作失败');
+      }
+    }
+
+    async function deleteUser(userId, username) {
+      const confirmText = `确认删除账号「${username}」吗？\n该账号名下的所有短链将转移给管理员，此操作不可恢复！`;
+      if (!window.confirm(confirmText)) return;
+      try {
+        await request('/api/user/delete', { method: 'POST', body: { userId } });
+        showAlert('账号已删除，短链已转移给管理员', 'success');
+        await loadUsers();
+      } catch (error) {
+        showAlert(error.message || '删除失败');
+      }
+    }
+
     function bindUserPanel() {
       elements['user-load-btn'].addEventListener('click', loadUsers);
       elements['user-list'].addEventListener('click', (event) => {
-        const button = event.target.closest('[data-action="toggle-user"]');
+        const button = event.target.closest('[data-action]');
         if (!button) return;
-        toggleUserDisabled(Number(button.dataset.id), button.dataset.username || '');
+        const id = Number(button.dataset.id);
+        const username = button.dataset.username || '';
+        const action = button.dataset.action;
+        if (action === 'toggle-user') {
+          toggleUserDisabled(id, username);
+        } else if (action === 'set-expire') {
+          setUserExpire(id, username, button.dataset.expire || '');
+        } else if (action === 'delete-user') {
+          deleteUser(id, username);
+        }
       });
     }
 
