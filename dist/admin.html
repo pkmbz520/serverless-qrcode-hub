@@ -357,6 +357,34 @@
         </div>
       </section>
 
+      <!-- ===== 用户管理（仅超级管理员可见） ===== -->
+      <section id="userPanel" class="card bg-base-100 shadow-sm hidden">
+        <div class="card-body gap-5 p-5">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 class="card-title text-xl">用户管理</h2>
+              <p class="text-sm text-base-content/60">仅超级管理员可见；禁用后对方立即被踢出登录，无法再登录使用</p>
+            </div>
+            <button id="user-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-zebra w-full">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>用户名</th>
+                  <th>角色</th>
+                  <th>状态</th>
+                  <th>创建时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="user-list"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <section class="grid gap-4 xl:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] 2xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] xl:items-start">
         <div class="card bg-base-100 shadow-sm xl:sticky xl:top-24">
           <div class="card-body p-5">
@@ -618,7 +646,8 @@
         'qr-dots-style', 'qr-download', 'edit-modal', 'edit-name', 'edit-path', 'edit-target', 'edit-expiry', 'edit-enabled', 'edit-wechat', 'edit-announcement-editor', 'edit-hint-editor',
         'edit-upload-btn', 'edit-qr-file', 'edit-qr-result', 'edit-decoded-text', 'edit-qr-code-data', 'edit-save-btn', 'delete-modal',
         'delete-message', 'delete-confirm-btn',
-        'invitePanel', 'invite-code', 'invite-expire', 'invite-enabled', 'invite-save-btn', 'invite-load-btn', 'invite-list'
+        'invitePanel', 'invite-code', 'invite-expire', 'invite-enabled', 'invite-save-btn', 'invite-load-btn', 'invite-list',
+        'userPanel', 'user-list', 'user-load-btn'
       ];
       for (const id of ids) {
         elements[id] = document.getElementById(id);
@@ -1194,7 +1223,9 @@
         state.username = data.username || '';
         if (state.role === 'admin') {
           elements['invitePanel'].classList.remove('hidden');
+          elements['userPanel'].classList.remove('hidden');
           await loadInviteCodes();
+          await loadUsers();
         }
       } catch {
         // 401 已由 request 跳转登录页
@@ -1253,6 +1284,57 @@
     function bindInvitePanel() {
       elements['invite-load-btn'].addEventListener('click', loadInviteCodes);
       elements['invite-save-btn'].addEventListener('click', saveInviteCode);
+    }
+
+    /* ===== 用户管理：仅管理员 ===== */
+    function renderUsers(list) {
+      const rows = (list || []).map((item) => {
+        const isAdmin = item.role === 'admin';
+        const disabled = item.disabled === 1 || item.disabled === true;
+        const statusMeta = disabled
+          ? ['已禁用', 'badge-error']
+          : ['正常', 'badge-success'];
+        const roleMeta = isAdmin ? ['管理员', 'badge-primary'] : ['普通用户', 'badge-ghost'];
+        const isSelf = state.username && item.username === state.username;
+        const actionBtn = isSelf
+          ? '<span class="text-xs opacity-50">当前账号</span>'
+          : `<button type="button" class="btn btn-xs ${disabled ? 'btn-success' : 'btn-error'}" data-action="toggle-user" data-id="${item.id}" data-username="${escapeHtml(item.username)}">${disabled ? '启用' : '禁用'}</button>`;
+        return `<tr>
+          <td>${escapeHtml(item.id)}</td>
+          <td class="font-mono">${escapeHtml(item.username)}</td>
+          <td><span class="badge ${roleMeta[1]} badge-outline">${roleMeta[0]}</span></td>
+          <td><span class="badge ${statusMeta[1]} badge-outline">${statusMeta[0]}</span></td>
+          <td>${escapeHtml(formatDateTime(item.created_at))}</td>
+          <td>${actionBtn}</td>
+        </tr>`;
+      }).join('');
+      elements['user-list'].innerHTML = rows || `<tr><td colspan="6" class="text-center opacity-60">暂无用户</td></tr>`;
+    }
+
+    async function loadUsers() {
+      const data = await request('/api/users');
+      renderUsers(data || []);
+    }
+
+    async function toggleUserDisabled(userId, username) {
+      const confirmText = `确认切换账号「${username}」的禁用状态吗？禁用后对方会立即掉线。`;
+      if (!window.confirm(confirmText)) return;
+      try {
+        await request('/api/users/toggle-disabled', { method: 'POST', body: { id: userId } });
+        showAlert('用户状态已更新', 'success');
+        await loadUsers();
+      } catch (error) {
+        showAlert(error.message || '操作失败');
+      }
+    }
+
+    function bindUserPanel() {
+      elements['user-load-btn'].addEventListener('click', loadUsers);
+      elements['user-list'].addEventListener('click', (event) => {
+        const button = event.target.closest('[data-action="toggle-user"]');
+        if (!button) return;
+        toggleUserDisabled(Number(button.dataset.id), button.dataset.username || '');
+      });
     }
 
     function resetCreateQrResult() {
@@ -1805,6 +1887,7 @@
       elements['delete-confirm-btn'].addEventListener('click', submitDelete);
 
       bindInvitePanel();
+      bindUserPanel();
     }
 
     function handleListSelectionChange(event) {
