@@ -297,6 +297,7 @@
           <div class="text-sm text-base-content/60">更顺手地管理短链、微信群二维码和访问数据</div>
         </div>
         <div class="flex w-full items-center justify-end gap-2 sm:w-auto">
+          <a id="blog-entry-btn" href="https://19870318.xyz" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">博客</a>
           <button id="theme-toggle-btn" class="btn btn-ghost btn-circle" type="button" aria-label="切换主题">
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" class="h-6 w-6">
               <path id="theme-toggle-path" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
@@ -660,6 +661,12 @@
   <script defer src="/qr-code-styling.js"></script>
   <script defer src="/zxing.js"></script>
   <script>
+    // 独立开关：true=在后台显示博客入口，false=隐藏入口（博客页面本身仍公开可访问）
+    const CONFIG = {
+      showBlogEntry: true,
+      blogUrl: 'https://19870318.xyz'
+    };
+
     const state = {
       page: 1,
       pageSize: 10,
@@ -699,7 +706,7 @@
         'edit-upload-btn', 'edit-qr-file', 'edit-qr-result', 'edit-decoded-text', 'edit-qr-code-data', 'edit-save-btn', 'delete-modal',
         'delete-message', 'delete-confirm-btn',
         'invitePanel', 'invite-code', 'invite-expire', 'invite-account-days', 'invite-enabled', 'invite-save-btn', 'invite-load-btn', 'invite-list',
-        'userPanel', 'user-list', 'user-load-btn'
+        'userPanel', 'user-list', 'user-load-btn', 'blog-entry-btn'
       ];
       for (const id of ids) {
         elements[id] = document.getElementById(id);
@@ -2052,8 +2059,17 @@
       }
     }
 
+    function applyEntryToggles() {
+      const blogBtn = elements['blog-entry-btn'];
+      if (blogBtn) {
+        blogBtn.href = CONFIG.blogUrl;
+        blogBtn.style.display = CONFIG.showBlogEntry ? '' : 'none';
+      }
+    }
+
     async function init() {
       cacheElements();
+      applyEntryToggles();
       applyTheme(getThemeMode());
       bindEvents();
       resetCreateForm();
