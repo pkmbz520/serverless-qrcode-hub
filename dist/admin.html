@@ -335,79 +335,91 @@
       </section>
 
       <!-- ===== 邀请码管理（仅超级管理员可见） ===== -->
-      <section id="invitePanel" class="card bg-base-100 shadow-sm hidden">
-        <div class="card-body gap-5 p-5">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 class="card-title text-xl">邀请码管理</h2>
-              <p class="text-sm text-base-content/60">仅超级管理员可见；注册码可设置有效期，过期或被使用后不可再注册</p>
-            </div>
-            <button id="invite-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
+      <section id="invitePanel" class="hidden">
+        <div class="collapse collapse-arrow border border-base-300 bg-base-100 rounded-2xl shadow-sm">
+          <input type="checkbox" />
+          <div class="collapse-title">
+            <h2 class="card-title text-xl">邀请码管理</h2>
+            <p class="text-sm text-base-content/60">仅超级管理员可见；注册码可设置有效期，过期或被使用后不可再注册</p>
           </div>
-          <div class="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-            <label class="form-control">
-              <span class="label-text mb-2">注册码</span>
-              <input id="invite-code" type="text" class="input input-bordered w-full" placeholder="例如 ABC123">
-            </label>
-            <label class="form-control">
-              <span class="label-text mb-2">注册码有效期（留空 = 永久）</span>
-              <input id="invite-expire" type="date" class="input input-bordered w-full">
-            </label>
-            <label class="form-control">
-              <span class="label-text mb-2">账号期限（天，留空 = 永久）</span>
-              <input id="invite-account-days" type="number" min="1" class="input input-bordered w-full" placeholder="例如 30">
-            </label>
-            <div class="flex items-center gap-3">
-              <label class="label cursor-pointer justify-start gap-2 p-0">
-                <input id="invite-enabled" type="checkbox" class="toggle toggle-primary" checked>
-                <span class="label-text">启用</span>
-              </label>
-              <button id="invite-save-btn" type="button" class="btn btn-primary">保存</button>
+          <div class="collapse-content">
+            <div class="card-body gap-5 p-5 pt-0">
+              <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div></div>
+                <button id="invite-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
+              </div>
+              <div class="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+                <label class="form-control">
+                  <span class="label-text mb-2">注册码</span>
+                  <input id="invite-code" type="text" class="input input-bordered w-full" placeholder="例如 ABC123">
+                </label>
+                <label class="form-control">
+                  <span class="label-text mb-2">注册码有效期（留空 = 永久）</span>
+                  <input id="invite-expire" type="date" class="input input-bordered w-full">
+                </label>
+                <label class="form-control">
+                  <span class="label-text mb-2">账号期限（天，留空 = 永久）</span>
+                  <input id="invite-account-days" type="number" min="1" class="input input-bordered w-full" placeholder="例如 30">
+                </label>
+                <div class="flex items-center gap-3">
+                  <label class="label cursor-pointer justify-start gap-2 p-0">
+                    <input id="invite-enabled" type="checkbox" class="toggle toggle-primary" checked>
+                    <span class="label-text">启用</span>
+                  </label>
+                  <button id="invite-save-btn" type="button" class="btn btn-primary">保存</button>
+                </div>
+              </div>
+              <div class="overflow-x-auto table-scroll">
+                <table class="table table-zebra w-full">
+                  <thead>
+                    <tr>
+                      <th>注册码</th>
+                      <th>注册码有效期</th>
+                      <th>账号期限</th>
+                      <th>状态</th>
+                      <th>使用人</th>
+                      <th>使用时间</th>
+                    </tr>
+                  </thead>
+                  <tbody id="invite-list"></tbody>
+                </table>
+              </div>
             </div>
-          </div>
-          <div class="overflow-x-auto table-scroll">
-            <table class="table table-zebra w-full">
-              <thead>
-                <tr>
-                  <th>注册码</th>
-                  <th>注册码有效期</th>
-                  <th>账号期限</th>
-                  <th>状态</th>
-                  <th>使用人</th>
-                  <th>使用时间</th>
-                </tr>
-              </thead>
-              <tbody id="invite-list"></tbody>
-            </table>
           </div>
         </div>
       </section>
 
       <!-- ===== 用户管理（仅超级管理员可见） ===== -->
-      <section id="userPanel" class="card bg-base-100 shadow-sm hidden">
-        <div class="card-body gap-5 p-5">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 class="card-title text-xl">用户管理</h2>
-              <p class="text-sm text-base-content/60">仅超级管理员可见；禁用后对方立即被踢出登录，无法再登录使用</p>
-            </div>
-            <button id="user-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
+      <section id="userPanel" class="hidden">
+        <div class="collapse collapse-arrow border border-base-300 bg-base-100 rounded-2xl shadow-sm">
+          <input type="checkbox" />
+          <div class="collapse-title">
+            <h2 class="card-title text-xl">用户管理</h2>
+            <p class="text-sm text-base-content/60">仅超级管理员可见；禁用后对方立即被踢出登录，无法再登录使用</p>
           </div>
-          <div class="overflow-x-auto table-scroll">
-            <table class="table table-zebra w-full">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>用户名</th>
-                  <th>角色</th>
-                  <th>状态</th>
-                  <th>有效期</th>
-                  <th>创建时间</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody id="user-list"></tbody>
-            </table>
+          <div class="collapse-content">
+            <div class="card-body gap-5 p-5 pt-0">
+              <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div></div>
+                <button id="user-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
+              </div>
+              <div class="overflow-x-auto table-scroll">
+                <table class="table table-zebra w-full">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>用户名</th>
+                      <th>角色</th>
+                      <th>状态</th>
+                      <th>有效期</th>
+                      <th>创建时间</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="user-list"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       </section>
