@@ -15,18 +15,19 @@ function randomStr(len = 8) {
 
 // 鉴权
 async function isSuperAdmin(env, token) {
-  if (!token) return false;
+  if (!token || !env?.DB) return false;
   const row = await env.DB.prepare(`SELECT * FROM user WHERE token = ? AND is_super = 1`).bind(token).first();
   return !!row;
 }
 async function isAdmin(env, token) {
-  if (!token) return false;
+  if (!token || !env?.DB) return false;
   const row = await env.DB.prepare(`SELECT * FROM user WHERE token = ?`).bind(token).first();
   return !!row;
 }
 
 // R2：接收前端上传二维码、读取、删除
 async function handleR2(req, env) {
+  if (!env?.QR_BUCKET) return Response.json({ ok: false, msg: "R2 绑定未配置" }, { status: 500 });
   const u = new URL(req.url);
   if (req.method === "POST" && u.pathname === "/api/r2/qr-save") {
     const body = await req.json().catch(() => null);
@@ -61,6 +62,7 @@ async function handleR2(req, env) {
 
 // 注册码管理（仅超管）
 async function handleInviteCode(req, env) {
+  if (!env?.DB) return Response.json({ ok: false, msg: "D1 数据库绑定未配置" }, { status: 500 });
   const u = new URL(req.url);
   const token = req.headers.get("authorization");
   if (!await isSuperAdmin(env, token))
@@ -90,6 +92,7 @@ async function handleInviteCode(req, env) {
 
 // 登录、注册
 async function handleAuth(req, env) {
+  if (!env?.DB) return Response.json({ ok: false, msg: "D1 数据库绑定未配置" }, { status: 500 });
   const u = new URL(req.url);
   if (req.method === "POST" && u.pathname === "/api/auth/login") {
     const body = await req.json().catch(() => null);
@@ -141,6 +144,7 @@ async function handleAuth(req, env) {
 
 // 短链 CRUD：qr_url 由前端传进来
 async function handleLinkApi(req, env) {
+  if (!env?.DB) return Response.json({ ok: false, msg: "D1 数据库绑定未配置" }, { status: 500 });
   const u = new URL(req.url);
   const token = req.headers.get("authorization");
   const userRow = await env.DB.prepare(`SELECT * FROM user WHERE token = ?`).bind(token).first();
@@ -194,8 +198,7 @@ async function handleLinkApi(req, env) {
     if (!userRow.is_super && !userRow.is_admin && link.owner !== userRow.username)
       return Response.json({ ok: false, msg: "无权删除" }, { status: 403 });
 
-    // 尝试删除R2里的图
-    if (link.qr_url) {
+    if (link.qr_url && env.QR_BUCKET) {
       const prefix = `${u.origin}/r2/`;
       if (link.qr_url.startsWith(prefix)) {
         const qrPath = link.qr_url.replace(prefix, "");
@@ -210,6 +213,7 @@ async function handleLinkApi(req, env) {
 
 // 短链跳转
 async function handleRedirect(req, env) {
+  if (!env?.DB) return new Response("DB 未配置，无法跳转", { status: 500 });
   const u = new URL(req.url);
   const slug = u.pathname.replace("/", "").trim();
   if (!slug || slug === "") return new Response("Not found", { status: 404 });
@@ -218,21 +222,29 @@ async function handleRedirect(req, env) {
   return Response.redirect(link.target, 302);
 }
 
-// 主入口
+// 主入口 + 全局捕获
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    const p = url.pathname;
+    try {
+      const url = new URL(request.url);
+      const p = url.pathname;
 
-    if (p.startsWith("/api/invite-code")) return handleInviteCode(request, env);
-    if (p.startsWith("/api/r2") || p.startsWith("/r2/")) return handleR2(request, env);
-    if (p.startsWith("/api/auth")) return handleAuth(request, env);
-    if (p.startsWith("/api/link")) return handleLinkApi(request, env);
+      if (p.startsWith("/api/invite-code")) return handleInviteCode(request, env);
+      if (p.startsWith("/api/r2") || p.startsWith("/r2/")) return handleR2(request, env);
+      if (p.startsWith("/api/auth")) return handleAuth(request, env);
+      if (p.startsWith("/api/link")) return handleLinkApi(request, env);
 
-    if (p === "/" || p === "/login" || p === "/admin.html" || p === "/login.html") {
-      if (env.ASSETS) return env.ASSETS.fetch(request);
+      if (p === "/" || p === "/login" || p === "/admin.html" || p === "/login.html") {
+        if (env.ASSETS) {
+          return env.ASSETS.fetch(request);
+        } else {
+          return new Response("Assets 未绑定，无法返回页面。请配置 Workers Assets，或者改用内置页面返回。", { status: 200 });
+        }
+      }
+
+      return handleRedirect(request, env);
+    } catch (err) {
+      return new Response(`Worker Error: ${err.message}\n${err.stack}`, { status: 500 });
     }
-
-    return handleRedirect(request, env);
   }
 };
