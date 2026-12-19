@@ -313,6 +313,50 @@
         </div>
       </section>
 
+      <!-- ===== 邀请码管理（仅超级管理员可见） ===== -->
+      <section id="invitePanel" class="card bg-base-100 shadow-sm hidden">
+        <div class="card-body gap-5 p-5">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 class="card-title text-xl">邀请码管理</h2>
+              <p class="text-sm text-base-content/60">仅超级管理员可见；注册码可设置有效期，过期或被使用后不可再注册</p>
+            </div>
+            <button id="invite-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <label class="form-control">
+              <span class="label-text mb-2">注册码</span>
+              <input id="invite-code" type="text" class="input input-bordered w-full" placeholder="例如 ABC123">
+            </label>
+            <label class="form-control">
+              <span class="label-text mb-2">有效期（留空 = 永久）</span>
+              <input id="invite-expire" type="date" class="input input-bordered w-full">
+            </label>
+            <div class="flex items-center gap-3">
+              <label class="label cursor-pointer justify-start gap-2 p-0">
+                <input id="invite-enabled" type="checkbox" class="toggle toggle-primary" checked>
+                <span class="label-text">启用</span>
+              </label>
+              <button id="invite-save-btn" type="button" class="btn btn-primary">保存</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-zebra w-full">
+              <thead>
+                <tr>
+                  <th>注册码</th>
+                  <th>有效期</th>
+                  <th>状态</th>
+                  <th>使用人</th>
+                  <th>使用时间</th>
+                </tr>
+              </thead>
+              <tbody id="invite-list"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <section class="grid gap-4 xl:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] 2xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] xl:items-start">
         <div class="card bg-base-100 shadow-sm xl:sticky xl:top-24">
           <div class="card-body p-5">
@@ -552,7 +596,9 @@
       currentQrPath: '',
       listRequestId: 0,
       searchTimer: 0,
-      saving: false
+      saving: false,
+      role: 'guest',
+      username: ''
     };
 
     const elements = {};
@@ -571,7 +617,8 @@
         'pagination-summary', 'prev-page-btn', 'next-page-btn', 'import-file', 'qr-modal', 'qr-container', 'qr-url', 'qr-show-logo',
         'qr-dots-style', 'qr-download', 'edit-modal', 'edit-name', 'edit-path', 'edit-target', 'edit-expiry', 'edit-enabled', 'edit-wechat', 'edit-announcement-editor', 'edit-hint-editor',
         'edit-upload-btn', 'edit-qr-file', 'edit-qr-result', 'edit-decoded-text', 'edit-qr-code-data', 'edit-save-btn', 'delete-modal',
-        'delete-message', 'delete-confirm-btn'
+        'delete-message', 'delete-confirm-btn',
+        'invitePanel', 'invite-code', 'invite-expire', 'invite-enabled', 'invite-save-btn', 'invite-load-btn', 'invite-list'
       ];
       for (const id of ids) {
         elements[id] = document.getElementById(id);
@@ -1139,6 +1186,75 @@
       await Promise.all([loadDashboard(), loadMappings()]);
     }
 
+    /* ===== 邀请码：仅管理员 ===== */
+    async function loadSession() {
+      try {
+        const data = await request('/api/session');
+        state.role = data.role || 'user';
+        state.username = data.username || '';
+        if (state.role === 'admin') {
+          elements['invitePanel'].classList.remove('hidden');
+          await loadInviteCodes();
+        }
+      } catch {
+        // 401 已由 request 跳转登录页
+      }
+    }
+
+    function getInviteStatus(item) {
+      if (item.used_by) return 'used';
+      if (item.enabled !== 1) return 'disabled';
+      if (item.expires_at && new Date(item.expires_at + 'T23:59:59Z') < new Date()) return 'expired';
+      return 'active';
+    }
+
+    function renderInviteList(list) {
+      const rows = (list || []).map((item) => {
+        const status = getInviteStatus(item);
+        const meta = {
+          active: ['正常', 'badge-success'],
+          used: ['已使用', 'badge-neutral'],
+          disabled: ['已禁用', 'badge-ghost'],
+          expired: ['已过期', 'badge-error']
+        }[status];
+        const usedBy = item.used_name || (item.used_by ? `ID ${item.used_by}` : '-');
+        return `<tr>
+          <td class="font-mono">${escapeHtml(item.code)}</td>
+          <td>${escapeHtml(item.expires_at || '永久')}</td>
+          <td><span class="badge ${meta[1]} badge-outline">${meta[0]}</span></td>
+          <td>${escapeHtml(usedBy)}</td>
+          <td>${escapeHtml(formatDateTime(item.used_at))}</td>
+        </tr>`;
+      }).join('');
+      elements['invite-list'].innerHTML = rows || `<tr><td colspan="5" class="text-center opacity-60">暂无邀请码</td></tr>`;
+    }
+
+    async function loadInviteCodes() {
+      const data = await request('/api/invite-codes');
+      renderInviteList(data || []);
+    }
+
+    async function saveInviteCode() {
+      const code = elements['invite-code'].value.trim().toUpperCase();
+      const expiresAt = elements['invite-expire'].value || null;
+      const enabled = elements['invite-enabled'].checked;
+      if (!code) {
+        showAlert('请输入注册码');
+        return;
+      }
+      await request('/api/invite-code', { method: 'POST', body: { code, expiresAt, enabled } });
+      showAlert('注册码已保存', 'success');
+      elements['invite-code'].value = '';
+      elements['invite-expire'].value = '';
+      elements['invite-enabled'].checked = true;
+      await loadInviteCodes();
+    }
+
+    function bindInvitePanel() {
+      elements['invite-load-btn'].addEventListener('click', loadInviteCodes);
+      elements['invite-save-btn'].addEventListener('click', saveInviteCode);
+    }
+
     function resetCreateQrResult() {
       elements['create-qr-code-data'].value = '';
       elements['decoded-text'].textContent = '';
@@ -1687,6 +1803,8 @@
       elements['edit-wechat'].addEventListener('change', updateEditTargetLock);
       elements['edit-save-btn'].addEventListener('click', submitEdit);
       elements['delete-confirm-btn'].addEventListener('click', submitDelete);
+
+      bindInvitePanel();
     }
 
     function handleListSelectionChange(event) {
@@ -1731,6 +1849,7 @@
       bindEvents();
       resetCreateForm();
       syncControls();
+      await loadSession();
       await refreshData();
     }
 
