@@ -414,6 +414,7 @@ async function initDatabase() {
     password_hash TEXT NOT NULL,
     role TEXT DEFAULT 'user',
     disabled INTEGER DEFAULT 0,
+    expire_at TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
   )`).run();
 
@@ -422,19 +423,23 @@ async function initDatabase() {
   if (!userCols.has('disabled')) {
     await DB.prepare('ALTER TABLE users ADD COLUMN disabled INTEGER DEFAULT 0').run();
   }
+  if (!userCols.has('expire_at')) {
+    await DB.prepare('ALTER TABLE users ADD COLUMN expire_at TEXT').run();
+  }
 
   await DB.prepare(`CREATE TABLE IF NOT EXISTS invite_codes (
     code TEXT PRIMARY KEY,
     used_by INTEGER,
     used_at TEXT,
     expires_at TEXT,
-    enabled INTEGER DEFAULT 1
+    enabled INTEGER DEFAULT 1,
+    account_days INTEGER DEFAULT NULL
   )`).run();
 
   const adminRow = await DB.prepare('SELECT id FROM users WHERE username = ?').bind(ADMIN_USERNAME).first();
   if (!adminRow) {
     const hash = await sha256Hex('zhoujie520');
-    await DB.prepare(`INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'admin')`).bind(ADMIN_USERNAME, hash).run();
+    await DB.prepare(`INSERT INTO users (username, password_hash, role, expire_at) VALUES (?, ?, 'admin', NULL)`).bind(ADMIN_USERNAME, hash).run();
   }
 }
 
@@ -668,11 +673,16 @@ async function handleApi(request, env, ctx, url, path) {
       const exists = await DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
       if (exists) throw new AppError('用户名已存在', 409, 'USERNAME_EXISTS');
 
+      let accountExpire = null;
+      if (invite.account_days && Number(invite.account_days) > 0) {
+        accountExpire = getChinaDate(Number(invite.account_days));
+      }
+
       const passwordHash = await sha256Hex(password);
-      const res = await DB.prepare(`INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'user')`).bind(username, passwordHash).run();
+      const res = await DB.prepare(`INSERT INTO users (username, password_hash, role, expire_at) VALUES (?, ?, 'user', ?)`).bind(username, passwordHash, accountExpire).run();
       const userId = res.meta?.last_row_id;
       await DB.prepare(`UPDATE invite_codes SET used_by = ?, used_at = ? WHERE code = ?`).bind(userId, new Date().toISOString(), inviteCode).run();
-      return json({ success: true, username }, 201);
+      return json({ success: true, username, expireAt: accountExpire }, 201);
     } catch (error) {
       return errorResponse(error);
     }
@@ -693,6 +703,9 @@ async function handleApi(request, env, ctx, url, path) {
       if (user.disabled === 1) {
         throw new AppError('账号已被禁用，无法登录', 403, 'ACCOUNT_DISABLED');
       }
+      if (user.role !== 'admin' && user.expire_at && user.expire_at < getChinaDate()) {
+        throw new AppError('账号使用期限已到期，请联系管理员', 403, 'ACCOUNT_EXPIRED');
+      }
 
       const payload = { userId: user.id, username: user.username, role: user.role || 'user' };
       return json({ success: true, ...payload }, 200, await setAuthCookie(payload, env));
@@ -709,11 +722,14 @@ async function handleApi(request, env, ctx, url, path) {
   if (path === 'api/session') {
     const session = await verifySession(request, env);
     if (!session) return json({ error: 'Unauthorized', authenticated: false }, 401);
-    const u = await DB.prepare('SELECT disabled FROM users WHERE id = ?').bind(session.userId).first();
+    const u = await DB.prepare('SELECT disabled, role, expire_at FROM users WHERE id = ?').bind(session.userId).first();
     if (!u || u.disabled === 1) {
       return json({ error: '账号已被禁用', authenticated: false }, 403);
     }
-    return json({ authenticated: true, userId: session.userId, username: session.username, role: session.role });
+    if (u.role !== 'admin' && u.expire_at && u.expire_at < getChinaDate()) {
+      return json({ error: '账号使用期限已到期', authenticated: false }, 403);
+    }
+    return json({ authenticated: true, userId: session.userId, username: session.username, role: session.role, expireAt: u.expire_at });
   }
 
   const session = await verifySession(request, env);
@@ -722,10 +738,10 @@ async function handleApi(request, env, ctx, url, path) {
   const userId = session.userId;
   const filterUserId = isAdmin ? null : userId;
 
-  // ========== 新增：用户管理接口 ==========
+  // ========== 用户管理接口 ==========
   if (path === 'api/users' && request.method === 'GET') {
     if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
-    const rows = await DB.prepare(`SELECT id, username, role, disabled, created_at FROM users ORDER BY id ASC`).all();
+    const rows = await DB.prepare(`SELECT id, username, role, disabled, expire_at, created_at FROM users ORDER BY id ASC`).all();
     return json(rows.results || []);
   }
   if (path === 'api/users/toggle-disabled' && request.method === 'POST') {
@@ -733,13 +749,42 @@ async function handleApi(request, env, ctx, url, path) {
     const body = await readRequestJson(request);
     const targetId = Number(body.id);
     if (!targetId) throw new AppError('用户ID不能为空');
-    // 禁止禁用自己
     if (targetId === userId) throw new AppError('不能禁用自己');
     const targetUser = await DB.prepare('SELECT id FROM users WHERE id = ?').bind(targetId).first();
     if (!targetUser) throw new AppError('用户不存在', 404);
     await DB.prepare(`UPDATE users SET disabled = CASE WHEN disabled = 0 THEN 1 ELSE 0 END WHERE id = ?`).bind(targetId).run();
-    const updated = await DB.prepare('SELECT id, username, role, disabled, created_at FROM users WHERE id = ?').bind(targetId).first();
+    const updated = await DB.prepare('SELECT id, username, role, disabled, expire_at, created_at FROM users WHERE id = ?').bind(targetId).first();
     return json(updated);
+  }
+  if (path === 'api/users/set-expire' && request.method === 'POST') {
+    if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
+    const body = await readRequestJson(request);
+    const targetId = Number(body.id);
+    const expireAt = normalizeExpiry(body.expireAt);
+    if (!targetId) throw new AppError('用户ID不能为空');
+    const targetUser = await DB.prepare('SELECT id, role FROM users WHERE id = ?').bind(targetId).first();
+    if (!targetUser) throw new AppError('用户不存在', 404);
+    if (targetUser.role === 'admin') throw new AppError('管理员账号不能设置有效期');
+    await DB.prepare(`UPDATE users SET expire_at = ? WHERE id = ?`).bind(expireAt, targetId).run();
+    const updated = await DB.prepare('SELECT id, username, role, disabled, expire_at, created_at FROM users WHERE id = ?').bind(targetId).first();
+    return json(updated);
+  }
+  if (path === 'api/user/delete' && request.method === 'POST') {
+    if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
+    const body = await readRequestJson(request);
+    const targetId = Number(body.userId);
+    if (!targetId) throw new AppError('用户ID不能为空');
+    if (targetId === userId) throw new AppError('不能删除自己');
+
+    const targetUser = await DB.prepare('SELECT id FROM users WHERE id = ?').bind(targetId).first();
+    if (!targetUser) throw new AppError('用户不存在', 404);
+
+    await DB.prepare(`UPDATE mappings SET user_id = ? WHERE user_id = ?`)
+      .bind(userId, targetId).run();
+
+    await DB.prepare(`DELETE FROM users WHERE id = ?`).bind(targetId).run();
+
+    return json({ ok: true, msg: '删除成功，该用户短链已转移给管理员' });
   }
   // ======================================
 
@@ -749,12 +794,13 @@ async function handleApi(request, env, ctx, url, path) {
     const code = String(body.code || '').trim().toUpperCase();
     const expiresAt = normalizeExpiry(body.expiresAt || null);
     const enabled = normalizeBoolean(body.enabled, true);
+    const accountDays = body.accountDays ? Number(body.accountDays) : null;
     if (!code) throw new AppError('邀请码不能为空');
     await DB.prepare(`
-      INSERT OR REPLACE INTO invite_codes (code, enabled, expires_at, used_by, used_at)
-      VALUES (?, ?, ?, NULL, NULL)
-    `).bind(code, enabled ? 1 : 0, expiresAt).run();
-    return json({ code, expiresAt, enabled });
+      INSERT OR REPLACE INTO invite_codes (code, enabled, expires_at, account_days, used_by, used_at)
+      VALUES (?, ?, ?, ?, NULL, NULL)
+    `).bind(code, enabled ? 1 : 0, expiresAt, accountDays).run();
+    return json({ code, expiresAt, enabled, accountDays });
   }
   if (path === 'api/invite-codes' && request.method === 'GET') {
     if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
