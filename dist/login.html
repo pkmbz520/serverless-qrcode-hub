@@ -170,10 +170,10 @@
       elements.loginBtn.innerHTML = '<span class="loading loading-spinner loading-sm"></span>登录中...';
       try {
         await request('/api/login', { method: 'POST', body: { username, password } });
-        elements.loginBtn.innerHTML = '登录成功';
         location.href = '/admin';
       } catch (error) {
         setError(error.message || '登录失败，请重试');
+      } finally {
         elements.loginBtn.disabled = false;
         elements.loginBtn.textContent = '登 录';
       }
@@ -182,9 +182,22 @@
     async function register() {
       const username = elements.regUsername.value.trim();
       const password = elements.regPassword.value;
-      const inviteCode = elements.regInvite.value.trim();
-      if (!username || !password || !inviteCode) {
-        setError('请填写用户名、密码和注册码');
+      let inviteCode = elements.regInvite.value.trim().toUpperCase();
+
+      if (!username) {
+        setError('请输入用户名');
+        return;
+      }
+      if (username.length < 2 || username.length > 20) {
+        setError('用户名长度需要 2–20 位');
+        return;
+      }
+      if (!password || password.length < 6) {
+        setError('密码至少 6 位');
+        return;
+      }
+      if (!inviteCode) {
+        setError('请输入注册码');
         return;
       }
       hideError();
@@ -197,7 +210,6 @@
           showLoginForm();
           elements.username.value = username;
           elements.password.value = '';
-          elements.loginBtn.focus();
         }, 800);
       } catch (error) {
         setError(error.message || '注册失败，请检查注册码');
@@ -228,7 +240,7 @@
         const res = await fetch('/api/session');
         if (res.ok) location.href = '/admin';
       } catch {
-        // 未登录，停留当前页
+        // 未登录，留在登录页
       }
     }
 
