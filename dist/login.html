@@ -30,6 +30,7 @@
       </svg>
     </button>
   </div>
+
   <main class="flex min-h-screen items-center justify-center px-4 py-8">
     <div class="card w-full max-w-md bg-base-100 shadow-xl">
       <div class="card-body gap-5 p-8">
@@ -37,6 +38,7 @@
           <h1 id="form-title" class="text-2xl font-bold">登录</h1>
           <p id="form-subtitle" class="mt-2 text-sm text-base-content/60">输入账号密码进入后台</p>
         </div>
+
         <div id="login-form">
           <label class="form-control">
             <span class="label-text mb-2">用户名</span>
@@ -47,13 +49,9 @@
             <input id="password" type="password" class="input input-bordered w-full" placeholder="请输入密码" autocomplete="current-password">
           </label>
           <button id="login-btn" type="button" class="btn btn-primary w-full mt-4">登 录</button>
-          <div class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-base-content/50">
-            <span>遇到问题</span>
-            <a href="https://19901111.xyz/66" target="_blank" rel="noopener noreferrer" class="link link-primary">微信联系</a>
-            <span class="opacity-60">·</span>
-            <a id="footer-register" href="javascript:void(0)" class="link link-primary">注册账号</a>
-          </div>
+          <button id="switch-to-register" type="button" class="btn btn-ghost w-full mt-2">使用注册码注册</button>
         </div>
+
         <div id="register-form" class="hidden">
           <label class="form-control">
             <span class="label-text mb-2">用户名</span>
@@ -70,12 +68,20 @@
           <button id="register-btn" type="button" class="btn btn-primary w-full mt-4">注 册</button>
           <button id="switch-to-login" type="button" class="btn btn-ghost w-full mt-2">返回登录</button>
         </div>
+
         <div id="error-box" class="alert alert-error hidden mt-3">
           <span id="error-text">出错了</span>
         </div>
       </div>
     </div>
   </main>
+
+  <footer class="border-t border-base-300 bg-base-100/80 py-4 text-center text-sm text-base-content/60 backdrop-blur">
+    <p>
+      遇到问题 <a href="https://19901111.xyz/66" target="_blank" class="link link-primary">微信联系</a>
+    </p>
+  </footer>
+
   <script>
     const elements = {
       themeToggleBtn: document.getElementById('theme-toggle-btn'),
@@ -87,7 +93,7 @@
       username: document.getElementById('username'),
       password: document.getElementById('password'),
       loginBtn: document.getElementById('login-btn'),
-      switchToRegister: document.getElementById('footer-register'),
+      switchToRegister: document.getElementById('switch-to-register'),
       switchToLogin: document.getElementById('switch-to-login'),
       regUsername: document.getElementById('reg-username'),
       regPassword: document.getElementById('reg-password'),
@@ -96,7 +102,6 @@
       errorBox: document.getElementById('error-box'),
       errorText: document.getElementById('error-text')
     };
-
     function getThemeMode() {
       return localStorage.getItem('theme') || 'system';
     }
@@ -152,6 +157,15 @@
       return payload;
     }
 
+    async function checkSession() {
+      try {
+        await request('/api/session');
+        location.href = '/admin';
+      } catch (e) {
+        // 未登录，留在登录页
+      }
+    }
+
     async function login() {
       const username = elements.username.value.trim();
       const password = elements.password.value;
@@ -170,10 +184,10 @@
       elements.loginBtn.innerHTML = '<span class="loading loading-spinner loading-sm"></span>登录中...';
       try {
         await request('/api/login', { method: 'POST', body: { username, password } });
+        elements.loginBtn.innerHTML = '登录成功';
         location.href = '/admin';
       } catch (error) {
         setError(error.message || '登录失败，请重试');
-      } finally {
         elements.loginBtn.disabled = false;
         elements.loginBtn.textContent = '登 录';
       }
@@ -182,22 +196,9 @@
     async function register() {
       const username = elements.regUsername.value.trim();
       const password = elements.regPassword.value;
-      let inviteCode = elements.regInvite.value.trim().toUpperCase();
-
-      if (!username) {
-        setError('请输入用户名');
-        return;
-      }
-      if (username.length < 2 || username.length > 20) {
-        setError('用户名长度需要 2–20 位');
-        return;
-      }
-      if (!password || password.length < 6) {
-        setError('密码至少 6 位');
-        return;
-      }
-      if (!inviteCode) {
-        setError('请输入注册码');
+      const inviteCode = elements.regInvite.value.trim();
+      if (!username || !password || !inviteCode) {
+        setError('请填写用户名、密码和注册码');
         return;
       }
       hideError();
@@ -210,6 +211,7 @@
           showLoginForm();
           elements.username.value = username;
           elements.password.value = '';
+          elements.loginBtn.focus();
         }, 800);
       } catch (error) {
         setError(error.message || '注册失败，请检查注册码');
@@ -235,33 +237,32 @@
       hideError();
     }
 
-    async function checkSession() {
-      try {
-        const res = await fetch('/api/session');
-        if (res.ok) location.href = '/admin';
-      } catch {
-        // 未登录，留在登录页
-      }
-    }
-
     function init() {
       applyTheme(getThemeMode());
       elements.themeToggleBtn.addEventListener('click', cycleTheme);
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-        if (getThemeMode() === 'system') applyTheme('system');
+        if (getThemeMode() === 'system') {
+          applyTheme('system');
+        }
       });
       elements.loginBtn.addEventListener('click', login);
       elements.password.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') login();
+        if (event.key === 'Enter') {
+          login();
+        }
       });
       elements.username.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') elements.password.focus();
+        if (event.key === 'Enter') {
+          elements.password.focus();
+        }
       });
       elements.switchToRegister.addEventListener('click', showRegisterForm);
       elements.switchToLogin.addEventListener('click', showLoginForm);
       elements.registerBtn.addEventListener('click', register);
       elements.regInvite.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') register();
+        if (event.key === 'Enter') {
+          register();
+        }
       });
       elements.password.focus();
       checkSession();
