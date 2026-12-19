@@ -413,8 +413,15 @@ async function initDatabase() {
     username TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
     role TEXT DEFAULT 'user',
+    disabled INTEGER DEFAULT 0,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
   )`).run();
+
+  const userTableInfo = await DB.prepare('PRAGMA table_info(users)').all();
+  const userCols = new Set((userTableInfo.results || []).map(c => c.name));
+  if (!userCols.has('disabled')) {
+    await DB.prepare('ALTER TABLE users ADD COLUMN disabled INTEGER DEFAULT 0').run();
+  }
 
   await DB.prepare(`CREATE TABLE IF NOT EXISTS invite_codes (
     code TEXT PRIMARY KEY,
@@ -682,6 +689,11 @@ async function handleApi(request, env, ctx, url, path) {
       if (!user) throw new AppError('用户名或密码错误', 401, 'UNAUTHORIZED');
       const passwordHash = await sha256Hex(password);
       if (passwordHash !== user.password_hash) throw new AppError('用户名或密码错误', 401, 'UNAUTHORIZED');
+
+      if (user.disabled === 1) {
+        throw new AppError('账号已被禁用，无法登录', 403, 'ACCOUNT_DISABLED');
+      }
+
       const payload = { userId: user.id, username: user.username, role: user.role || 'user' };
       return json({ success: true, ...payload }, 200, await setAuthCookie(payload, env));
     } catch (error) {
@@ -697,6 +709,10 @@ async function handleApi(request, env, ctx, url, path) {
   if (path === 'api/session') {
     const session = await verifySession(request, env);
     if (!session) return json({ error: 'Unauthorized', authenticated: false }, 401);
+    const u = await DB.prepare('SELECT disabled FROM users WHERE id = ?').bind(session.userId).first();
+    if (!u || u.disabled === 1) {
+      return json({ error: '账号已被禁用', authenticated: false }, 403);
+    }
     return json({ authenticated: true, userId: session.userId, username: session.username, role: session.role });
   }
 
@@ -705,6 +721,27 @@ async function handleApi(request, env, ctx, url, path) {
   const isAdmin = session.role === 'admin';
   const userId = session.userId;
   const filterUserId = isAdmin ? null : userId;
+
+  // ========== 新增：用户管理接口 ==========
+  if (path === 'api/users' && request.method === 'GET') {
+    if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
+    const rows = await DB.prepare(`SELECT id, username, role, disabled, created_at FROM users ORDER BY id ASC`).all();
+    return json(rows.results || []);
+  }
+  if (path === 'api/users/toggle-disabled' && request.method === 'POST') {
+    if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
+    const body = await readRequestJson(request);
+    const targetId = Number(body.id);
+    if (!targetId) throw new AppError('用户ID不能为空');
+    // 禁止禁用自己
+    if (targetId === userId) throw new AppError('不能禁用自己');
+    const targetUser = await DB.prepare('SELECT id FROM users WHERE id = ?').bind(targetId).first();
+    if (!targetUser) throw new AppError('用户不存在', 404);
+    await DB.prepare(`UPDATE users SET disabled = CASE WHEN disabled = 0 THEN 1 ELSE 0 END WHERE id = ?`).bind(targetId).run();
+    const updated = await DB.prepare('SELECT id, username, role, disabled, created_at FROM users WHERE id = ?').bind(targetId).first();
+    return json(updated);
+  }
+  // ======================================
 
   if (path === 'api/invite-code' && request.method === 'POST') {
     if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
@@ -720,16 +757,15 @@ async function handleApi(request, env, ctx, url, path) {
     return json({ code, expiresAt, enabled });
   }
   if (path === 'api/invite-codes' && request.method === 'GET') {
-  if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
-  const rows = await DB.prepare(`
-    SELECT c.*, u.username AS used_name
-    FROM invite_codes c
-    LEFT JOIN users u ON c.used_by = u.id
-    ORDER BY c.code
-  `).all();
-  return json(rows.results || []);
-}
-
+    if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
+    const rows = await DB.prepare(`
+      SELECT c.*, u.username AS used_name
+      FROM invite_codes c
+      LEFT JOIN users u ON c.used_by = u.id
+      ORDER BY c.code
+    `).all();
+    return json(rows.results || []);
+  }
 
   try {
     if (path === 'api/dashboard' && request.method === 'GET') return json(await getDashboard(filterUserId));
