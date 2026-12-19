@@ -720,10 +720,16 @@ async function handleApi(request, env, ctx, url, path) {
     return json({ code, expiresAt, enabled });
   }
   if (path === 'api/invite-codes' && request.method === 'GET') {
-    if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
-    const rows = await DB.prepare('SELECT * FROM invite_codes ORDER BY code').all();
-    return json(rows.results || []);
-  }
+  if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
+  const rows = await DB.prepare(`
+    SELECT c.*, u.username AS used_name
+    FROM invite_codes c
+    LEFT JOIN users u ON c.used_by = u.id
+    ORDER BY c.code
+  `).all();
+  return json(rows.results || []);
+}
+
 
   try {
     if (path === 'api/dashboard' && request.method === 'GET') return json(await getDashboard(filterUserId));
