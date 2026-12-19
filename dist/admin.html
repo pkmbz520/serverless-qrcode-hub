@@ -94,19 +94,32 @@
       overflow-x: hidden;
       max-width: 100%;
     }
+    /* 折叠面板：让子项可收缩，避免宽表格把整页撑宽 */
+    .collapse,
+    .collapse-content,
+    .card-body {
+      min-width: 0;
+      max-width: 100%;
+    }
+    .collapse-content {
+      overflow-x: hidden;
+    }
+    /* 表格横向滚动层：全局生效并放开触控横滑 */
+    .table-scroll {
+      overflow-x: auto;
+      overflow-y: hidden;
+      max-width: 100%;
+      touch-action: pan-x pan-y;
+      -webkit-overflow-scrolling: touch;
+    }
+    .table-scroll table {
+      min-width: 560px;
+    }
     @media (max-width: 640px) {
       .modal-box-responsive {
         width: calc(100vw - 1rem);
         max-height: calc(100vh - 1rem);
         padding: 1.25rem;
-      }
-      /* 表格窄屏横向滚动，避免列被压成竖排 */
-      .table-scroll {
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-      }
-      .table-scroll table {
-        min-width: 560px;
       }
       /* 操作按钮保证触控高度 */
       .card-body .btn {
