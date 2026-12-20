@@ -393,6 +393,7 @@
                       <th>状态</th>
                       <th>使用人</th>
                       <th>使用时间</th>
+                      <th>操作</th>
                     </tr>
                   </thead>
                   <tbody id="invite-list"></tbody>
@@ -1316,9 +1317,10 @@
           <td><span class="badge ${meta[1]} badge-outline">${meta[0]}</span></td>
           <td>${escapeHtml(usedBy)}</td>
           <td>${escapeHtml(formatDateTime(item.used_at))}</td>
+          <td><div class="flex flex-wrap gap-2"><button type="button" class="btn btn-xs btn-error btn-outline" data-action="del-invite" data-code="${escapeHtml(item.code)}">删除</button></div></td>
         </tr>`;
       }).join('');
-      elements['invite-list'].innerHTML = rows || `<tr><td colspan="6" class="text-center opacity-60">暂无邀请码</td></tr>`;
+      elements['invite-list'].innerHTML = rows || `<tr><td colspan="7" class="text-center opacity-60">暂无邀请码</td></tr>`;
     }
 
     async function loadInviteCodes() {
@@ -1349,9 +1351,25 @@
       await loadInviteCodes();
     }
 
+    async function deleteInviteCode(code) {
+      if (!code) return;
+      if (!window.confirm(`确定删除注册码 ${code} 吗？删除后无法恢复。`)) return;
+      try {
+        await request('/api/invite-code/delete', { method: 'POST', body: { code } });
+        showAlert('注册码已删除', 'success');
+        await loadInviteCodes();
+      } catch (error) {
+        showAlert(error.message || '删除失败');
+      }
+    }
+
     function bindInvitePanel() {
       elements['invite-load-btn'].addEventListener('click', loadInviteCodes);
       elements['invite-save-btn'].addEventListener('click', saveInviteCode);
+      elements['invite-list'].addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-action="del-invite"]');
+        if (btn) deleteInviteCode(btn.dataset.code);
+      });
     }
 
     /* ===== 用户管理：仅管理员 ===== */
