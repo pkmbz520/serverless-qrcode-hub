@@ -518,7 +518,7 @@ async function bulkDeleteMappings(paths) {
   const failures = [];
   const removable = [];
   for (const path of normalized) {
-    if (RESERVED_PATHS.has(path)) failures.push({ path, error: '系统保留的短链无法删除' });
+    if (RESERVED_PATHS.has(path)) failures.push({ path, error: '系统保留的短链名无法删除' });
     else removable.push(path);
   }
   if (removable.length > 0) {
@@ -786,8 +786,8 @@ async function handleApi(request, env, ctx, url, path) {
 
     return json({ ok: true, msg: '删除成功，该用户短链已转移给管理员' });
   }
-  // ======================================
 
+  // 注册码新增
   if (path === 'api/invite-code' && request.method === 'POST') {
     if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
     const body = await readRequestJson(request);
@@ -802,6 +802,7 @@ async function handleApi(request, env, ctx, url, path) {
     `).bind(code, enabled ? 1 : 0, expiresAt, accountDays).run();
     return json({ code, expiresAt, enabled, accountDays });
   }
+  // 获取注册码列表
   if (path === 'api/invite-codes' && request.method === 'GET') {
     if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
     const rows = await DB.prepare(`
@@ -811,6 +812,17 @@ async function handleApi(request, env, ctx, url, path) {
       ORDER BY c.code
     `).all();
     return json(rows.results || []);
+  }
+  // ✅【新增】注册码删除接口
+  if (path === 'api/invite-code/delete' && request.method === 'POST') {
+    if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
+    const body = await readRequestJson(request);
+    const code = String(body.code || '').trim().toUpperCase();
+    if (!code) throw new AppError('注册码不能为空');
+    const existRow = await DB.prepare(`SELECT code FROM invite_codes WHERE code = ?`).bind(code).first();
+    if (!existRow) throw new AppError('注册码不存在',404,"NOT_FOUND");
+    await DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(code).run();
+    return json({ success:true, code });
   }
 
   try {
