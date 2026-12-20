@@ -24,6 +24,7 @@ const DEFAULT_PAGE_SIZE = 10;
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_WECHAT_ANNOUNCEMENT_HTML = '<p>请长按识别下方二维码</p>';
 const DEFAULT_WECHAT_HINT_HTML = '<p>二维码失效请联系作者更新</p>';
+
 const RICH_TEXT_TAG_MAP = {
   a: 'a',
   b: 'strong',
@@ -39,6 +40,7 @@ const RICH_TEXT_TAG_MAP = {
   u: 'u',
   ul: 'ul',
 };
+
 const SORT_FIELD_MAP = {
   created_at: 'created_at',
   updated_at: 'updated_at',
@@ -253,16 +255,16 @@ function normalizeMappingPayload(payload, options = {}) {
   const enabled = normalizeBoolean(payload.enabled, true);
   const isWechat = normalizeBoolean(payload.isWechat, false);
   const qrCodeData = payload.qrCodeData ? String(payload.qrCodeData).trim() : '';
-  const r2Key = payload.r2Key ? String(payload.r2Key).trim() : null;
-  const mimeType = payload.mimeType ? String(payload.mimeType).trim() : null;
   const announcementHtml = sanitizeRichText(payload.announcementHtml || payload.announcement_html || '', '');
   const hintHtml = sanitizeRichText(payload.hintHtml || payload.hint_html || '', '');
+
   if (!path) throw new AppError('短链名不能为空');
   if (!/^[A-Za-z0-9_-]+$/.test(path)) throw new AppError('短链名只能包含字母、数字、下划线和横线');
   if (RESERVED_PATHS.has(path)) throw new AppError('该短链名已被系统保留，请使用其他名称');
   if (!target) throw new AppError('目标 URL 不能为空');
   assertValidTarget(target);
-  if (isWechat && !qrCodeData && !r2Key) throw new AppError('微信二维码必须提供二维码数据');
+  if (isWechat && !qrCodeData) throw new AppError('微信二维码必须提供原始二维码数据');
+
   const normalized = {
     path,
     target,
@@ -270,9 +272,7 @@ function normalizeMappingPayload(payload, options = {}) {
     expiry,
     enabled,
     isWechat,
-    qrCodeData: isWechat && !r2Key ? qrCodeData : null,
-    r2Key,
-    mimeType,
+    qrCodeData: isWechat ? qrCodeData : null,
     announcementHtml: announcementHtml || null,
     hintHtml: hintHtml || null,
   };
@@ -289,14 +289,12 @@ function isExpiredDate(expiry) {
   if (!expiry) return false;
   return expiry.slice(0, 10) < getChinaDate();
 }
-
 function isExpiringDate(expiry) {
   if (!expiry) return false;
   const dateText = expiry.slice(0, 10);
   const today = getChinaDate();
   return dateText >= today && dateText <= getChinaDate(EXPIRING_DAYS);
 }
-
 function getMappingStatus(mapping) {
   if (!mapping.enabled) return 'disabled';
   if (mapping.expiry && isExpiredDate(mapping.expiry)) return 'expired';
@@ -305,10 +303,6 @@ function getMappingStatus(mapping) {
 }
 
 function serializeMapping(row) {
-  let qrSrc = row.qrCodeData || '';
-  if (row.r2_key) {
-    qrSrc = `/r2-proxy/${row.r2_key}`;
-  }
   const mapping = {
     path: row.path,
     target: row.target,
@@ -316,9 +310,7 @@ function serializeMapping(row) {
     expiry: row.expiry ? String(row.expiry).slice(0, 10) : '',
     enabled: row.enabled === 1 || row.enabled === true,
     isWechat: row.isWechat === 1 || row.isWechat === true,
-    qrCodeData: qrSrc,
-    r2Key: row.r2_key || null,
-    mimeType: row.mime_type || null,
+    qrCodeData: row.qrCodeData || '',
     announcementHtml: row.announcementHtml || row.announcement_html || '',
     hintHtml: row.hintHtml || row.hint_html || '',
     visitCount: Number(row.visit_count || row.visitCount || 0) || 0,
@@ -347,6 +339,7 @@ function buildFilterQuery(filters, filterUserId = null) {
   const bindings = Array.from(RESERVED_PATHS);
   const today = getChinaDate();
   const expiringLimit = getChinaDate(EXPIRING_DAYS);
+
   if (filterUserId !== null) {
     where.push('user_id = ?');
     bindings.push(filterUserId);
@@ -358,6 +351,7 @@ function buildFilterQuery(filters, filterUserId = null) {
   }
   if (filters.type === 'wechat') where.push('isWechat = 1');
   else if (filters.type === 'normal') where.push('isWechat = 0');
+
   if (filters.status === 'active') {
     where.push('(enabled = 1 AND (expiry IS NULL OR substr(expiry, 1, 10) > ?))');
     bindings.push(expiringLimit);
@@ -383,8 +377,6 @@ async function initDatabase() {
       enabled INTEGER DEFAULT 1,
       isWechat INTEGER DEFAULT 0,
       qrCodeData TEXT,
-      r2_key TEXT,
-      mime_type TEXT,
       announcementHtml TEXT,
       hintHtml TEXT,
       visit_count INTEGER DEFAULT 0,
@@ -394,19 +386,20 @@ async function initDatabase() {
       user_id INTEGER
     )
   `).run();
+
   const tableInfo = await DB.prepare('PRAGMA table_info(mappings)').all();
   const columns = new Set((tableInfo.results || []).map((c) => c.name));
   if (!columns.has('isWechat')) await DB.prepare('ALTER TABLE mappings ADD COLUMN isWechat INTEGER DEFAULT 0').run();
   if (!columns.has('qrCodeData')) await DB.prepare('ALTER TABLE mappings ADD COLUMN qrCodeData TEXT').run();
-  if (!columns.has('r2_key')) await DB.prepare('ALTER TABLE mappings ADD COLUMN r2_key TEXT').run();
-  if (!columns.has('mime_type')) await DB.prepare('ALTER TABLE mappings ADD COLUMN mime_type TEXT').run();
   if (!columns.has('announcementHtml')) await DB.prepare('ALTER TABLE mappings ADD COLUMN announcementHtml TEXT').run();
   if (!columns.has('hintHtml')) await DB.prepare('ALTER TABLE mappings ADD COLUMN hintHtml TEXT').run();
   if (!columns.has('visit_count')) await DB.prepare('ALTER TABLE mappings ADD COLUMN visit_count INTEGER DEFAULT 0').run();
   if (!columns.has('last_visited_at')) await DB.prepare('ALTER TABLE mappings ADD COLUMN last_visited_at TEXT').run();
   if (!columns.has('updated_at')) await DB.prepare('ALTER TABLE mappings ADD COLUMN updated_at TEXT').run();
   if (!columns.has('user_id')) await DB.prepare('ALTER TABLE mappings ADD COLUMN user_id INTEGER').run();
+
   await DB.prepare(`UPDATE mappings SET updated_at = COALESCE(updated_at, created_at, CURRENT_TIMESTAMP) WHERE updated_at IS NULL OR updated_at = ''`).run();
+
   await DB.prepare('CREATE INDEX IF NOT EXISTS idx_mappings_expiry ON mappings(expiry)').run();
   await DB.prepare('CREATE INDEX IF NOT EXISTS idx_mappings_created_at ON mappings(created_at)').run();
   await DB.prepare('CREATE INDEX IF NOT EXISTS idx_mappings_updated_at ON mappings(updated_at)').run();
@@ -424,6 +417,7 @@ async function initDatabase() {
     expire_at TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
   )`).run();
+
   const userTableInfo = await DB.prepare('PRAGMA table_info(users)').all();
   const userCols = new Set((userTableInfo.results || []).map(c => c.name));
   if (!userCols.has('disabled')) {
@@ -451,12 +445,11 @@ async function initDatabase() {
 
 async function getMappingByPath(path) {
   const mapping = await DB.prepare(`
-    SELECT path, target, name, expiry, enabled, isWechat, qrCodeData, r2_key, mime_type, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at, user_id
+    SELECT path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at, user_id
     FROM mappings WHERE path = ?
   `).bind(path).first();
   return mapping ? serializeMapping(mapping) : null;
 }
-
 async function ensurePathAvailable(path, originalPath = '') {
   const existing = await DB.prepare('SELECT path FROM mappings WHERE path = ?').bind(path).first();
   if (existing && existing.path !== originalPath) throw new AppError('短链名已存在', 409, 'PATH_CONFLICT');
@@ -467,21 +460,21 @@ async function createMapping(payload, options = {}, userId = null) {
   await ensurePathAvailable(mapping.path);
   if (options.includeMeta) {
     await DB.prepare(`
-      INSERT INTO mappings (path, target, name, expiry, enabled, isWechat, qrCodeData, r2_key, mime_type, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at, user_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO mappings (path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at, user_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
       mapping.path, mapping.target, mapping.name, mapping.expiry, mapping.enabled ? 1 : 0,
-      mapping.isWechat ? 1 : 0, mapping.qrCodeData, mapping.r2Key, mapping.mimeType, mapping.announcementHtml, mapping.hintHtml,
+      mapping.isWechat ? 1 : 0, mapping.qrCodeData, mapping.announcementHtml, mapping.hintHtml,
       mapping.visitCount, mapping.lastVisitedAt, mapping.createdAt || new Date().toISOString(),
       mapping.updatedAt || mapping.createdAt || new Date().toISOString(), userId
     ).run();
   } else {
     await DB.prepare(`
-      INSERT INTO mappings (path, target, name, expiry, enabled, isWechat, qrCodeData, r2_key, mime_type, announcementHtml, hintHtml, updated_at, user_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO mappings (path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, updated_at, user_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
       mapping.path, mapping.target, mapping.name, mapping.expiry, mapping.enabled ? 1 : 0,
-      mapping.isWechat ? 1 : 0, mapping.qrCodeData, mapping.r2Key, mapping.mimeType, mapping.announcementHtml, mapping.hintHtml,
+      mapping.isWechat ? 1 : 0, mapping.qrCodeData, mapping.announcementHtml, mapping.hintHtml,
       new Date().toISOString(), userId
     ).run();
   }
@@ -496,13 +489,14 @@ async function updateMapping(payload) {
   const mapping = normalizeMappingPayload(payload);
   await ensurePathAvailable(mapping.path, originalPath);
   const qrCodeData = mapping.isWechat ? (mapping.qrCodeData || current.qrCodeData || null) : null;
-  if (mapping.isWechat && !qrCodeData && !mapping.r2Key) throw new AppError('微信二维码必须提供原始二维码数据');
+  if (mapping.isWechat && !qrCodeData) throw new AppError('微信二维码必须提供原始二维码数据');
+
   await DB.prepare(`
-    UPDATE mappings SET path = ?, target = ?, name = ?, expiry = ?, enabled = ?, isWechat = ?, qrCodeData = ?, r2_key = ?, mime_type = ?, announcementHtml = ?, hintHtml = ?, updated_at = ?
+    UPDATE mappings SET path = ?, target = ?, name = ?, expiry = ?, enabled = ?, isWechat = ?, qrCodeData = ?, announcementHtml = ?, hintHtml = ?, updated_at = ?
     WHERE path = ?
   `).bind(
     mapping.path, mapping.target, mapping.name, mapping.expiry, mapping.enabled ? 1 : 0,
-    mapping.isWechat ? 1 : 0, qrCodeData, mapping.r2Key, mapping.mimeType, mapping.announcementHtml, mapping.hintHtml,
+    mapping.isWechat ? 1 : 0, qrCodeData, mapping.announcementHtml, mapping.hintHtml,
     new Date().toISOString(), originalPath
   ).run();
   return getMappingByPath(mapping.path);
@@ -541,7 +535,7 @@ async function listMappings(filters, filterUserId = null) {
   const offset = (filters.page - 1) * filters.pageSize;
   const totalResult = await DB.prepare(`SELECT COUNT(*) AS total FROM mappings WHERE ${where}`).bind(...bindings).first();
   const rows = await DB.prepare(`
-    SELECT path, target, name, expiry, enabled, isWechat, qrCodeData, r2_key, mime_type, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at, user_id
+    SELECT path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at, user_id
     FROM mappings WHERE ${where} ORDER BY ${sortBy} ${sortOrder}, created_at DESC LIMIT ? OFFSET ?
   `).bind(...bindings, filters.pageSize, offset).all();
   const items = (rows.results || []).map(serializeMapping);
@@ -563,6 +557,7 @@ async function getDashboard(filterUserId = null) {
   const reservedPlaceholders = bindings.map(() => '?').join(',');
   const extraWhere = filterUserId !== null ? ' AND user_id = ?' : '';
   if (filterUserId !== null) bindings.push(filterUserId);
+
   const stats = await DB.prepare(`
     SELECT
       COUNT(*) AS total,
@@ -574,11 +569,13 @@ async function getDashboard(filterUserId = null) {
       SUM(COALESCE(visit_count,0)) AS visit_total
     FROM mappings WHERE path NOT IN (${reservedPlaceholders}) ${extraWhere}
   `).bind(today, today, expiringLimit, ...bindings).first();
+
   const topVisited = await DB.prepare(`
-    SELECT path, target, name, expiry, enabled, isWechat, qrCodeData, r2_key, mime_type, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at, user_id
+    SELECT path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at, user_id
     FROM mappings WHERE path NOT IN (${reservedPlaceholders}) ${extraWhere}
     ORDER BY visit_count DESC, updated_at DESC LIMIT 5
   `).bind(...bindings).all();
+
   return {
     total: Number(stats?.total || 0),
     active: Number(stats?.active_total || 0),
@@ -597,7 +594,7 @@ async function exportMappings(filterUserId = null) {
   const extraWhere = filterUserId !== null ? ' AND user_id = ?' : '';
   if (filterUserId !== null) bindings.push(filterUserId);
   const rows = await DB.prepare(`
-    SELECT path, target, name, expiry, enabled, isWechat, qrCodeData, r2_key, mime_type, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at, user_id
+    SELECT path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at, user_id
     FROM mappings WHERE path NOT IN (${ph}) ${extraWhere} ORDER BY created_at DESC
   `).bind(...bindings).all();
   return (rows.results || []).map(serializeMapping);
@@ -658,46 +655,7 @@ function createWechatHtml(mapping) {
   return `<!DOCTYPE html> <html lang="zh-CN"> <head> <meta charset="UTF-8"> <meta name="viewport" content="width=device-width, initial-scale=1.0"> <title>${title}</title> <style> :root { color-scheme: light dark; } body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: #f5f5f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; } .card { width: min(100%, 420px); padding: 28px 24px; text-align: center; background: #fff; border-radius: 18px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08); } .icon { width: 40px; height: 40px; margin-bottom: 12px; } h1 { margin: 0 0 8px; font-size: 24px; color: #111827; } .rich-text { color: #6b7280; line-height: 1.7; } .rich-text :where(p, div, ul, ol) { margin: 10px 0 0; } .rich-text :where(p, div, ul, ol):first-child { margin-top: 0; } .rich-text :where(ul, ol) { padding-left: 1.4em; text-align: left; } .rich-text :where(li + li) { margin-top: 0.35em; } .rich-text a { color: #2563eb; text-decoration: underline; } img.qr { width: 100%; max-width: 260px; margin: 18px auto 0; border-radius: 16px; display: block; background: #fff; } @media (prefers-color-scheme: dark) { body { background: #0f172a; } .card { background: #111827; box-shadow: none; } h1 { color: #f8fafc; } .rich-text { color: #cbd5e1; } .rich-text a { color: #93c5fd; } } </style> </head> <body> <div class="card"> <img class="icon" src="/wechat.svg" alt="WeChat"> <h1>${title}</h1> <div class="rich-text">${announcementHtml}</div> <img class="qr" src="${escapeHtml(mapping.qrCodeData || '')}" alt="微信群二维码"> <div class="rich-text">${hintHtml}</div> </div> </body> </html>`;
 }
 
-// ========== R2工具 ==========
-function genR2Key() {
-  const uuid = crypto.randomUUID();
-  return `qrimg/${uuid}`;
-}
-
-async function serveR2Image(request, env) {
-  const u = new URL(request.url);
-  const key = u.pathname.replace("/r2-proxy/", "");
-  if (!key) return new Response("Bad request", { status: 400 });
-  const obj = await env.R2.get(key);
-  if (!obj) return new Response("Not found", { status: 404 });
-  return new Response(obj.body, {
-    headers: {
-      "Content-Type": obj.httpMetadata?.contentType ?? "image/png",
-      "Cache-Control": "public,max-age=86400"
-    }
-  });
-}
-
-async function uploadImageToR2(request, env) {
-  const formData = await request.formData();
-  const file = formData.get("file");
-  if (!file || !file.type.startsWith("image/")) {
-    return json({ error: "请上传图片文件" }, 400);
-  }
-  const key = genR2Key();
-  await env.R2.put(key, file.stream(), {
-    httpMetadata: { contentType: file.type }
-  });
-  return json({ ok: true, key, url: `/r2-proxy/${key}`, mimeType: file.type });
-}
-
 async function handleApi(request, env, ctx, url, path) {
-  if (path === 'api/upload-r2' && request.method === 'POST') {
-    const session = await verifySession(request, env);
-    if (!session) return json({ error: 'Unauthorized' }, 401);
-    return await uploadImageToR2(request, env);
-  }
-
   if (path === 'api/register' && request.method === 'POST') {
     try {
       const body = await readRequestJson(request);
@@ -707,17 +665,21 @@ async function handleApi(request, env, ctx, url, path) {
       if (!username || !password || !inviteCode) throw new AppError('用户名、密码和注册码不能为空');
       if (username.length < 2 || username.length > 20) throw new AppError('用户名长度需在 2–20 个字符之间');
       if (password.length < 6) throw new AppError('密码长度不能少于 6 位');
+
       const invite = await DB.prepare(`SELECT * FROM invite_codes WHERE code = ? AND enabled = 1 AND used_by IS NULL`).bind(inviteCode).first();
       if (!invite) throw new AppError('注册码无效或已被使用', 400, 'INVALID_INVITE_CODE');
       if (invite.expires_at && new Date(invite.expires_at + 'T23:59:59Z') < new Date()) throw new AppError('注册码已过期', 400, 'INVITE_CODE_EXPIRED');
+
       const exists = await DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
       if (exists) throw new AppError('用户名已存在', 409, 'USERNAME_EXISTS');
+
       let accountExpire = null;
       if (invite.account_days && Number(invite.account_days) > 0) {
         accountExpire = getChinaDate(Number(invite.account_days));
       }
+
       const passwordHash = await sha256Hex(password);
-      const res = await DB.prepare(`INSERT INTO users (username, password_hash, role, expire_at) VALUES (?, ?, 'admin', ?)`).bind(username, passwordHash, accountExpire).run();
+      const res = await DB.prepare(`INSERT INTO users (username, password_hash, role, expire_at) VALUES (?, ?, 'user', ?)`).bind(username, passwordHash, accountExpire).run();
       const userId = res.meta?.last_row_id;
       await DB.prepare(`UPDATE invite_codes SET used_by = ?, used_at = ? WHERE code = ?`).bind(userId, new Date().toISOString(), inviteCode).run();
       return json({ success: true, username, expireAt: accountExpire }, 201);
@@ -725,6 +687,7 @@ async function handleApi(request, env, ctx, url, path) {
       return errorResponse(error);
     }
   }
+
   if (path === 'api/login') {
     if (request.method !== 'POST') return json({ error: 'Method Not Allowed' }, 405);
     try {
@@ -736,22 +699,26 @@ async function handleApi(request, env, ctx, url, path) {
       if (!user) throw new AppError('用户名或密码错误', 401, 'UNAUTHORIZED');
       const passwordHash = await sha256Hex(password);
       if (passwordHash !== user.password_hash) throw new AppError('用户名或密码错误', 401, 'UNAUTHORIZED');
+
       if (user.disabled === 1) {
         throw new AppError('账号已被禁用，无法登录', 403, 'ACCOUNT_DISABLED');
       }
       if (user.role !== 'admin' && user.expire_at && user.expire_at < getChinaDate()) {
         throw new AppError('账号使用期限已到期，请联系管理员', 403, 'ACCOUNT_EXPIRED');
       }
+
       const payload = { userId: user.id, username: user.username, role: user.role || 'user' };
       return json({ success: true, ...payload }, 200, await setAuthCookie(payload, env));
     } catch (error) {
       return errorResponse(error);
     }
   }
+
   if (path === 'api/logout') {
     if (request.method !== 'POST') return json({ error: 'Method Not Allowed' }, 405);
     return json({ success: true }, 200, clearAuthCookie());
   }
+
   if (path === 'api/session') {
     const session = await verifySession(request, env);
     if (!session) return json({ error: 'Unauthorized', authenticated: false }, 401);
@@ -764,11 +731,13 @@ async function handleApi(request, env, ctx, url, path) {
     }
     return json({ authenticated: true, userId: session.userId, username: session.username, role: session.role, expireAt: u.expire_at });
   }
+
   const session = await verifySession(request, env);
   if (!session) return json({ error: 'Unauthorized' }, 401);
   const isAdmin = session.role === 'admin';
   const userId = session.userId;
   const filterUserId = isAdmin ? null : userId;
+
   // ========== 用户管理接口 ==========
   if (path === 'api/users' && request.method === 'GET') {
     if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
@@ -806,13 +775,18 @@ async function handleApi(request, env, ctx, url, path) {
     const targetId = Number(body.userId);
     if (!targetId) throw new AppError('用户ID不能为空');
     if (targetId === userId) throw new AppError('不能删除自己');
+
     const targetUser = await DB.prepare('SELECT id FROM users WHERE id = ?').bind(targetId).first();
     if (!targetUser) throw new AppError('用户不存在', 404);
+
     await DB.prepare(`UPDATE mappings SET user_id = ? WHERE user_id = ?`)
       .bind(userId, targetId).run();
+
     await DB.prepare(`DELETE FROM users WHERE id = ?`).bind(targetId).run();
+
     return json({ ok: true, msg: '删除成功，该用户短链已转移给管理员' });
   }
+
   // 注册码新增
   if (path === 'api/invite-code' && request.method === 'POST') {
     if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
@@ -850,6 +824,7 @@ async function handleApi(request, env, ctx, url, path) {
     await DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(code).run();
     return json({ success:true, code });
   }
+
   try {
     if (path === 'api/dashboard' && request.method === 'GET') return json(await getDashboard(filterUserId));
     if (path === 'api/expiring-mappings' && request.method === 'GET') return json(await getExpiringMappings(filterUserId));
@@ -911,11 +886,6 @@ export default {
     await initDatabase();
     const url = new URL(request.url);
     const path = normalizePath(url.pathname);
-
-    if (path.startsWith("/r2-proxy/")) {
-      return serveR2Image(request, env);
-    }
-
     if (!path) return Response.redirect(`${url.origin}/admin`, 302);
     if (path.startsWith('api/')) return handleApi(request, env, ctx, url, path);
     if (shouldServeAssetFirst(path)) return serveAsset(request, env, url, path);
