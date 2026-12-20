@@ -1,23 +1,24 @@
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "serverless-qrcode-hub",
-  "main": "src/index.js",
-  "compatibility_date": "2026-12-01",
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "ewm",
-      "database_id": "eebe75e8-5524-4b47-9a45-feb02b1d59c7"
-    }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "QR_BUCKET",
-      "bucket_name": "ewm-r2"
-    }
-  ],
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS"
-  }
-}
+name = "serverless-qrcode-hub"
+main = "index.js"
+compatibility_date = "2025-03-10"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "qrcode_hub"
+# 注意：将下面的 id 替换为你自己拷贝的 D1 存储的 id 才能正常使用！
+database_id = "eebe75e8-5524-4b47-9a45-feb02b1d59c7"
+
+[triggers]
+crons = ["0 2 */1 * *"]
+
+[[env.dev.d1_databases]]
+binding = "DB"
+database_name = "qrcode_hub_dev"
+database_id = "1cfa1ef6-a076-410b-aa19-50f63411313c"
+
+[env.dev.triggers]
+crons = ["*/10 * * * * *"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
