@@ -790,18 +790,31 @@ async function handleApi(request, env, ctx, url, path) {
 
   if (path === 'api/invite-code' && request.method === 'POST') {
     if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
-    const body = await readRequestJson(request);
-    const code = String(body.code || '').trim().toUpperCase();
-    const expiresAt = normalizeExpiry(body.expiresAt || null);
-    const enabled = normalizeBoolean(body.enabled, true);
-    const accountDays = body.accountDays ? Number(body.accountDays) : null;
-    if (!code) throw new AppError('邀请码不能为空');
-    await DB.prepare(`
-      INSERT OR REPLACE INTO invite_codes (code, enabled, expires_at, account_days, used_by, used_at)
-      VALUES (?, ?, ?, ?, NULL, NULL)
-    `).bind(code, enabled ? 1 : 0, expiresAt, accountDays).run();
-    return json({ code, expiresAt, enabled, accountDays });
+    try {
+      const body = await readRequestJson(request);
+      const code = String(body.code || '').trim().toUpperCase();
+      let expiresAtRaw = body.expiresAt;
+      const expiresAt = (expiresAtRaw === null || expiresAtRaw === '') ? null : normalizeExpiry(expiresAtRaw);
+      const enabled = normalizeBoolean(body.enabled, true);
+      let accountDaysRaw = body.accountDays;
+      let accountDays = null;
+      if(accountDaysRaw !== null && accountDaysRaw !== '' ){
+        const num = Number(accountDaysRaw);
+        if(Number.isFinite(num) && num > 0){
+          accountDays = num;
+        }
+      }
+      if (!code) throw new AppError('邀请码不能为空');
+      await DB.prepare(`
+        INSERT OR REPLACE INTO invite_codes (code, enabled, expires_at, account_days, used_by, used_at)
+        VALUES (?, ?, ?, ?, NULL, NULL)
+      `).bind(code, enabled ? 1 : 0, expiresAt, accountDays).run();
+      return json({ code, expiresAt, enabled, accountDays });
+    } catch (err) {
+      return errorResponse(err);
+    }
   }
+
   if (path === 'api/invite-codes' && request.method === 'GET') {
     if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
     const rows = await DB.prepare(`
