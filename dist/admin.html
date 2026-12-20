@@ -268,6 +268,7 @@
               <path id="theme-toggle-path" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
             </svg>
           </button>
+          <a id="blog-link" class="btn btn-outline btn-sm" href="https://19870318.xyz" target="_blank" rel="noopener noreferrer">博客 19870318.xyz</a>
           <button id="logout-btn" class="btn btn-error btn-sm" type="button">退出登录</button>
         </div>
       </div>
@@ -364,7 +365,7 @@
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 class="card-title text-xl">用户管理</h2>
-              <p class="text-sm text-base-content/60">仅超级管理员可见；禁用后对方立即被踢出登录，无法再登录使用</p>
+              <p class="text-sm text-base-content/60">仅超级管理员可见；禁用后对方立即掉线，删除后该用户名下短链（二维码）自动归管理员所有</p>
             </div>
             <button id="user-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
           </div>
@@ -1250,13 +1251,21 @@
           expired: ['已过期', 'badge-error']
         }[status];
         const usedBy = item.used_name || (item.used_by ? `ID ${item.used_by}` : '-');
+        const disabledCode = status === 'used' || status === 'expired';
+        const isEnabled = item.enabled === 1 || item.enabled === true;
+        let toggleBtn;
+        if (disabledCode) {
+          toggleBtn = `<span class="text-xs opacity-50">${status === 'used' ? '已使用' : '已过期'}</span>`;
+        } else {
+          toggleBtn = `<button type="button" class="btn btn-xs ${isEnabled ? 'btn-error' : 'btn-success'}" data-action="toggle-invite" data-code="${escapeHtml(item.code)}">${isEnabled ? '禁用' : '启用'}</button>`;
+        }
         return `<tr>
           <td class="font-mono">${escapeHtml(item.code)}</td>
           <td>${escapeHtml(item.expires_at || '永久')}</td>
           <td><span class="badge ${meta[1]} badge-outline">${meta[0]}</span></td>
           <td>${escapeHtml(usedBy)}</td>
           <td>${escapeHtml(formatDateTime(item.used_at))}</td>
-          <td><button type="button" class="btn btn-error btn-xs" data-action="del-invite" data-code="${escapeHtml(item.code)}">删除</button></td>
+          <td class="flex flex-wrap gap-2">${toggleBtn}<button type="button" class="btn btn-error btn-xs" data-action="del-invite" data-code="${escapeHtml(item.code)}">删除</button></td>
         </tr>`;
       }).join('');
       elements['invite-list'].innerHTML = rows || `<tr><td colspan="6" class="text-center opacity-60">暂无邀请码</td></tr>`;
@@ -1295,12 +1304,25 @@
       }
     }
 
+    async function toggleInviteCode(code) {
+      if (!code) return;
+      try {
+        await request('/api/invite-code/toggle', { method: 'POST', body: { code } });
+        showAlert('注册码状态已更新', 'success');
+        await loadInviteCodes();
+      } catch (error) {
+        showAlert(error.message || '操作失败');
+      }
+    }
+
     function bindInvitePanel() {
       elements['invite-load-btn'].addEventListener('click', loadInviteCodes);
       elements['invite-save-btn'].addEventListener('click', saveInviteCode);
       elements['invite-list'].addEventListener('click', (event) => {
-        const btn = event.target.closest('[data-action="del-invite"]');
-        if (btn) deleteInviteCode(btn.dataset.code);
+        const delBtn = event.target.closest('[data-action="del-invite"]');
+        if (delBtn) { deleteInviteCode(delBtn.dataset.code); return; }
+        const toggleBtn = event.target.closest('[data-action="toggle-invite"]');
+        if (toggleBtn) toggleInviteCode(toggleBtn.dataset.code);
       });
     }
 
@@ -1314,9 +1336,16 @@
           : ['正常', 'badge-success'];
         const roleMeta = isAdmin ? ['管理员', 'badge-primary'] : ['普通用户', 'badge-ghost'];
         const isSelf = state.username && item.username === state.username;
-        const actionBtn = isSelf
-          ? '<span class="text-xs opacity-50">当前账号</span>'
-          : `<button type="button" class="btn btn-xs ${disabled ? 'btn-success' : 'btn-error'}" data-action="toggle-user" data-id="${item.id}" data-username="${escapeHtml(item.username)}">${disabled ? '启用' : '禁用'}</button>`;
+        let actionBtn;
+        if (isSelf) {
+          actionBtn = '<span class="text-xs opacity-50">当前账号</span>';
+        } else if (isAdmin) {
+          actionBtn = '<span class="text-xs opacity-50">管理员</span>';
+        } else {
+          const toggleBtn = `<button type="button" class="btn btn-xs ${disabled ? 'btn-success' : 'btn-error'}" data-action="toggle-user" data-id="${item.id}" data-username="${escapeHtml(item.username)}">${disabled ? '启用' : '禁用'}</button>`;
+          const deleteBtn = `<button type="button" class="btn btn-error btn-xs" data-action="del-user" data-id="${item.id}" data-username="${escapeHtml(item.username)}">删除</button>`;
+          actionBtn = `<span class="flex flex-wrap gap-2">${toggleBtn}${deleteBtn}</span>`;
+        }
         return `<tr>
           <td>${escapeHtml(item.id)}</td>
           <td class="font-mono">${escapeHtml(item.username)}</td>
@@ -1346,12 +1375,28 @@
       }
     }
 
+    async function deleteUser(userId, username) {
+      const confirmText = `确认删除账号「${username}」吗？\n删除后该用户名下的全部短链（二维码）会自动转移给管理员，且此操作无法恢复。`;
+      if (!window.confirm(confirmText)) return;
+      try {
+        const res = await request('/api/user/delete', { method: 'POST', body: { userId: Number(userId) } });
+        showAlert((res && res.msg) || '用户已删除', 'success');
+        await loadUsers();
+      } catch (error) {
+        showAlert(error.message || '操作失败');
+      }
+    }
+
     function bindUserPanel() {
       elements['user-load-btn'].addEventListener('click', loadUsers);
       elements['user-list'].addEventListener('click', (event) => {
-        const button = event.target.closest('[data-action="toggle-user"]');
-        if (!button) return;
-        toggleUserDisabled(Number(button.dataset.id), button.dataset.username || '');
+        const toggleBtn = event.target.closest('[data-action="toggle-user"]');
+        if (toggleBtn) {
+          toggleUserDisabled(Number(toggleBtn.dataset.id), toggleBtn.dataset.username || '');
+          return;
+        }
+        const delBtn = event.target.closest('[data-action="del-user"]');
+        if (delBtn) deleteUser(delBtn.dataset.id, delBtn.dataset.username || '');
       });
     }
 
