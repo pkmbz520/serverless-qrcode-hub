@@ -18,11 +18,6 @@
     body {
       min-height: 100vh;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      touch-action: manipulation;
-      -webkit-tap-highlight-color: transparent;
-    }
-    button, a, .btn, label {
-      touch-action: manipulation;
     }
     .dropzone {
       transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
@@ -90,40 +85,11 @@
       color: #2563eb;
       text-decoration: underline;
     }
-    html, body {
-      overflow-x: hidden;
-      max-width: 100%;
-    }
-    /* 折叠面板：让子项可收缩，避免宽表格把整页撑宽 */
-    .collapse,
-    .collapse-content,
-    .card-body {
-      min-width: 0;
-      max-width: 100%;
-    }
-    .collapse-content {
-      overflow-x: hidden;
-    }
-    /* 表格横向滚动层：全局生效并放开触控横滑 */
-    .table-scroll {
-      overflow-x: auto;
-      overflow-y: hidden;
-      max-width: 100%;
-      touch-action: pan-x pan-y;
-      -webkit-overflow-scrolling: touch;
-    }
-    .table-scroll table {
-      min-width: 560px;
-    }
     @media (max-width: 640px) {
       .modal-box-responsive {
         width: calc(100vw - 1rem);
         max-height: calc(100vh - 1rem);
         padding: 1.25rem;
-      }
-      /* 操作按钮保证触控高度 */
-      .card-body .btn {
-        min-height: 2.5rem;
       }
     }
   </style>
@@ -297,7 +263,6 @@
           <div class="text-sm text-base-content/60">更顺手地管理短链、微信群二维码和访问数据</div>
         </div>
         <div class="flex w-full items-center justify-end gap-2 sm:w-auto">
-          <a id="blog-entry-btn" href="https://19870318.xyz" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">博客</a>
           <button id="theme-toggle-btn" class="btn btn-ghost btn-circle" type="button" aria-label="切换主题">
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" class="h-6 w-6">
               <path id="theme-toggle-path" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
@@ -349,91 +314,74 @@
       </section>
 
       <!-- ===== 邀请码管理（仅超级管理员可见） ===== -->
-      <section id="invitePanel" class="hidden">
-        <div class="collapse collapse-arrow border border-base-300 bg-base-100 rounded-2xl shadow-sm">
-          <input type="checkbox" />
-          <div class="collapse-title">
-            <h2 class="card-title text-xl">邀请码管理</h2>
-            <p class="text-sm text-base-content/60">仅超级管理员可见；注册码可设置有效期，过期或被使用后不可再注册</p>
-          </div>
-          <div class="collapse-content">
-            <div class="card-body gap-5 p-5 pt-0">
-              <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div></div>
-                <button id="invite-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
-              </div>
-              <div class="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-                <label class="form-control">
-                  <span class="label-text mb-2">注册码</span>
-                  <input id="invite-code" type="text" class="input input-bordered w-full" placeholder="例如 ABC123">
-                </label>
-                <label class="form-control">
-                  <span class="label-text mb-2">注册码有效期（留空 = 永久）</span>
-                  <input id="invite-expire" type="date" class="input input-bordered w-full">
-                </label>
-                <label class="form-control">
-                  <span class="label-text mb-2">账号期限（天，留空 = 永久）</span>
-                  <input id="invite-account-days" type="number" min="1" class="input input-bordered w-full" placeholder="例如 30">
-                </label>
-                <div class="flex items-center gap-3">
-                  <label class="label cursor-pointer justify-start gap-2 p-0">
-                    <input id="invite-enabled" type="checkbox" class="toggle toggle-primary" checked>
-                    <span class="label-text">启用</span>
-                  </label>
-                  <button id="invite-save-btn" type="button" class="btn btn-primary">保存</button>
-                </div>
-              </div>
-              <div class="overflow-x-auto table-scroll">
-                <table class="table table-zebra w-full">
-                  <thead>
-                    <tr>
-                      <th>注册码</th>
-                      <th>注册码有效期</th>
-                      <th>账号期限</th>
-                      <th>状态</th>
-                      <th>使用人</th>
-                      <th>使用时间</th>
-                    </tr>
-                  </thead>
-                  <tbody id="invite-list"></tbody>
-                </table>
-              </div>
+      <section id="invitePanel" class="card bg-base-100 shadow-sm hidden">
+        <div class="card-body gap-5 p-5">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 class="card-title text-xl">邀请码管理</h2>
+              <p class="text-sm text-base-content/60">仅超级管理员可见；注册码可设置有效期，过期或被使用后不可再注册</p>
             </div>
+            <button id="invite-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <label class="form-control">
+              <span class="label-text mb-2">注册码</span>
+              <input id="invite-code" type="text" class="input input-bordered w-full" placeholder="例如 ABC123">
+            </label>
+            <label class="form-control">
+              <span class="label-text mb-2">有效期（留空 = 永久）</span>
+              <input id="invite-expire" type="date" class="input input-bordered w-full">
+            </label>
+            <div class="flex items-center gap-3">
+              <label class="label cursor-pointer justify-start gap-2 p-0">
+                <input id="invite-enabled" type="checkbox" class="toggle toggle-primary" checked>
+                <span class="label-text">启用</span>
+              </label>
+              <button id="invite-save-btn" type="button" class="btn btn-primary">保存</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-zebra w-full">
+              <thead>
+                <tr>
+                  <th>注册码</th>
+                  <th>有效期</th>
+                  <th>状态</th>
+                  <th>使用人</th>
+                  <th>使用时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="invite-list"></tbody>
+            </table>
           </div>
         </div>
       </section>
 
       <!-- ===== 用户管理（仅超级管理员可见） ===== -->
-      <section id="userPanel" class="hidden">
-        <div class="collapse collapse-arrow border border-base-300 bg-base-100 rounded-2xl shadow-sm">
-          <input type="checkbox" />
-          <div class="collapse-title">
-            <h2 class="card-title text-xl">用户管理</h2>
-            <p class="text-sm text-base-content/60">仅超级管理员可见；禁用后对方立即被踢出登录，无法再登录使用</p>
-          </div>
-          <div class="collapse-content">
-            <div class="card-body gap-5 p-5 pt-0">
-              <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div></div>
-                <button id="user-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
-              </div>
-              <div class="overflow-x-auto table-scroll">
-                <table class="table table-zebra w-full">
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>用户名</th>
-                      <th>角色</th>
-                      <th>状态</th>
-                      <th>有效期</th>
-                      <th>创建时间</th>
-                      <th>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody id="user-list"></tbody>
-                </table>
-              </div>
+      <section id="userPanel" class="card bg-base-100 shadow-sm hidden">
+        <div class="card-body gap-5 p-5">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 class="card-title text-xl">用户管理</h2>
+              <p class="text-sm text-base-content/60">仅超级管理员可见；禁用后对方立即被踢出登录，无法再登录使用</p>
             </div>
+            <button id="user-load-btn" type="button" class="btn btn-outline btn-sm">刷新列表</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="table table-zebra w-full">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>用户名</th>
+                  <th>角色</th>
+                  <th>状态</th>
+                  <th>创建时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="user-list"></tbody>
+            </table>
           </div>
         </div>
       </section>
@@ -658,15 +606,9 @@
     </main>
   </div>
 
-  <script defer src="/qr-code-styling.js"></script>
-  <script defer src="/zxing.js"></script>
+  <script src="/qr-code-styling.js"></script>
+  <script src="/zxing.js"></script>
   <script>
-    // 独立开关：true=在后台显示博客入口，false=隐藏入口（博客页面本身仍公开可访问）
-    const CONFIG = {
-      showBlogEntry: true,
-      blogUrl: 'https://19870318.xyz'
-    };
-
     const state = {
       page: 1,
       pageSize: 10,
@@ -705,8 +647,8 @@
         'qr-dots-style', 'qr-download', 'edit-modal', 'edit-name', 'edit-path', 'edit-target', 'edit-expiry', 'edit-enabled', 'edit-wechat', 'edit-announcement-editor', 'edit-hint-editor',
         'edit-upload-btn', 'edit-qr-file', 'edit-qr-result', 'edit-decoded-text', 'edit-qr-code-data', 'edit-save-btn', 'delete-modal',
         'delete-message', 'delete-confirm-btn',
-        'invitePanel', 'invite-code', 'invite-expire', 'invite-account-days', 'invite-enabled', 'invite-save-btn', 'invite-load-btn', 'invite-list',
-        'userPanel', 'user-list', 'user-load-btn', 'blog-entry-btn'
+        'invitePanel', 'invite-code', 'invite-expire', 'invite-enabled', 'invite-save-btn', 'invite-load-btn', 'invite-list',
+        'userPanel', 'user-list', 'user-load-btn'
       ];
       for (const id of ids) {
         elements[id] = document.getElementById(id);
@@ -1308,14 +1250,13 @@
           expired: ['已过期', 'badge-error']
         }[status];
         const usedBy = item.used_name || (item.used_by ? `ID ${item.used_by}` : '-');
-        const accountDays = item.account_days ? `${item.account_days} 天` : '永久';
         return `<tr>
           <td class="font-mono">${escapeHtml(item.code)}</td>
           <td>${escapeHtml(item.expires_at || '永久')}</td>
-          <td>${escapeHtml(accountDays)}</td>
           <td><span class="badge ${meta[1]} badge-outline">${meta[0]}</span></td>
           <td>${escapeHtml(usedBy)}</td>
           <td>${escapeHtml(formatDateTime(item.used_at))}</td>
+          <td><button type="button" class="btn btn-error btn-xs" data-action="del-invite" data-code="${escapeHtml(item.code)}">删除</button></td>
         </tr>`;
       }).join('');
       elements['invite-list'].innerHTML = rows || `<tr><td colspan="6" class="text-center opacity-60">暂无邀请码</td></tr>`;
@@ -1329,34 +1270,42 @@
     async function saveInviteCode() {
       const code = elements['invite-code'].value.trim().toUpperCase();
       const expiresAt = elements['invite-expire'].value || null;
-      const accountDaysRaw = elements['invite-account-days'].value.trim();
-      const accountDays = accountDaysRaw ? Number(accountDaysRaw) : null;
       const enabled = elements['invite-enabled'].checked;
       if (!code) {
         showAlert('请输入注册码');
         return;
       }
-      if (accountDaysRaw && (!Number.isFinite(accountDays) || accountDays < 1)) {
-        showAlert('账号期限天数需为不小于 1 的数字');
-        return;
-      }
-      await request('/api/invite-code', { method: 'POST', body: { code, expiresAt, accountDays, enabled } });
+      await request('/api/invite-code', { method: 'POST', body: { code, expiresAt, enabled } });
       showAlert('注册码已保存', 'success');
       elements['invite-code'].value = '';
       elements['invite-expire'].value = '';
-      elements['invite-account-days'].value = '';
       elements['invite-enabled'].checked = true;
       await loadInviteCodes();
+    }
+
+    async function deleteInviteCode(code) {
+      if (!code) return;
+      if (!window.confirm(`确定删除注册码 ${code} 吗？删除后无法恢复。`)) return;
+      try {
+        await request('/api/invite-code/delete', { method: 'POST', body: { code } });
+        showAlert('注册码已删除', 'success');
+        await loadInviteCodes();
+      } catch (error) {
+        showAlert(error.message || '删除失败');
+      }
     }
 
     function bindInvitePanel() {
       elements['invite-load-btn'].addEventListener('click', loadInviteCodes);
       elements['invite-save-btn'].addEventListener('click', saveInviteCode);
+      elements['invite-list'].addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-action="del-invite"]');
+        if (btn) deleteInviteCode(btn.dataset.code);
+      });
     }
 
     /* ===== 用户管理：仅管理员 ===== */
     function renderUsers(list) {
-      const today = new Date().toISOString().slice(0, 10);
       const rows = (list || []).map((item) => {
         const isAdmin = item.role === 'admin';
         const disabled = item.disabled === 1 || item.disabled === true;
@@ -1365,41 +1314,19 @@
           : ['正常', 'badge-success'];
         const roleMeta = isAdmin ? ['管理员', 'badge-primary'] : ['普通用户', 'badge-ghost'];
         const isSelf = state.username && item.username === state.username;
-
-        let expireText = '永久';
-        let expireClass = '';
-        if (item.expire_at) {
-          const day = item.expire_at.slice(0, 10);
-          expireText = day;
-          if (day < today) {
-            expireClass = 'text-error';
-            expireText = `${day}（已过期）`;
-          }
-        }
-
-        const canManage = !isSelf && !isAdmin;
-        let actions = '<span class="text-xs opacity-50">当前账号</span>';
-        if (canManage) {
-          actions = [
-            `<button type="button" class="btn btn-xs ${disabled ? 'btn-success' : 'btn-error'}" data-action="toggle-user" data-id="${item.id}" data-username="${escapeHtml(item.username)}">${disabled ? '启用' : '禁用'}</button>`,
-            `<button type="button" class="btn btn-xs btn-outline" data-action="set-expire" data-id="${item.id}" data-username="${escapeHtml(item.username)}" data-expire="${escapeHtml(item.expire_at || '')}">有效期</button>`,
-            `<button type="button" class="btn btn-xs btn-error btn-outline" data-action="delete-user" data-id="${item.id}" data-username="${escapeHtml(item.username)}">删除</button>`
-          ].join(' ');
-        } else if (isAdmin) {
-          actions = '<span class="text-xs opacity-50">管理员</span>';
-        }
-
+        const actionBtn = isSelf
+          ? '<span class="text-xs opacity-50">当前账号</span>'
+          : `<button type="button" class="btn btn-xs ${disabled ? 'btn-success' : 'btn-error'}" data-action="toggle-user" data-id="${item.id}" data-username="${escapeHtml(item.username)}">${disabled ? '启用' : '禁用'}</button>`;
         return `<tr>
           <td>${escapeHtml(item.id)}</td>
           <td class="font-mono">${escapeHtml(item.username)}</td>
           <td><span class="badge ${roleMeta[1]} badge-outline">${roleMeta[0]}</span></td>
           <td><span class="badge ${statusMeta[1]} badge-outline">${statusMeta[0]}</span></td>
-          <td class="${expireClass}">${escapeHtml(expireText)}</td>
           <td>${escapeHtml(formatDateTime(item.created_at))}</td>
-          <td><div class="flex flex-wrap gap-2">${actions}</div></td>
+          <td>${actionBtn}</td>
         </tr>`;
       }).join('');
-      elements['user-list'].innerHTML = rows || `<tr><td colspan="7" class="text-center opacity-60">暂无用户</td></tr>`;
+      elements['user-list'].innerHTML = rows || `<tr><td colspan="6" class="text-center opacity-60">暂无用户</td></tr>`;
     }
 
     async function loadUsers() {
@@ -1419,54 +1346,12 @@
       }
     }
 
-    async function setUserExpire(userId, username, currentExpire) {
-      const input = window.prompt(`设置账号「${username}」的有效期（格式 YYYY-MM-DD，留空表示永久）：`, currentExpire || '');
-      if (input === null) return;
-      const trimmed = input.trim();
-      let expireAt = null;
-      if (trimmed) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-          showAlert('日期格式不正确，应为 YYYY-MM-DD');
-          return;
-        }
-        expireAt = trimmed;
-      }
-      try {
-        await request('/api/users/set-expire', { method: 'POST', body: { id: userId, expireAt } });
-        showAlert(expireAt ? `有效期已设为 ${expireAt}` : '已改为永久有效', 'success');
-        await loadUsers();
-      } catch (error) {
-        showAlert(error.message || '操作失败');
-      }
-    }
-
-    async function deleteUser(userId, username) {
-      const confirmText = `确认删除账号「${username}」吗？\n该账号名下的所有短链将转移给管理员，此操作不可恢复！`;
-      if (!window.confirm(confirmText)) return;
-      try {
-        await request('/api/user/delete', { method: 'POST', body: { userId } });
-        showAlert('账号已删除，短链已转移给管理员', 'success');
-        await loadUsers();
-      } catch (error) {
-        showAlert(error.message || '删除失败');
-      }
-    }
-
     function bindUserPanel() {
       elements['user-load-btn'].addEventListener('click', loadUsers);
       elements['user-list'].addEventListener('click', (event) => {
-        const button = event.target.closest('[data-action]');
+        const button = event.target.closest('[data-action="toggle-user"]');
         if (!button) return;
-        const id = Number(button.dataset.id);
-        const username = button.dataset.username || '';
-        const action = button.dataset.action;
-        if (action === 'toggle-user') {
-          toggleUserDisabled(id, username);
-        } else if (action === 'set-expire') {
-          setUserExpire(id, username, button.dataset.expire || '');
-        } else if (action === 'delete-user') {
-          deleteUser(id, username);
-        }
+        toggleUserDisabled(Number(button.dataset.id), button.dataset.username || '');
       });
     }
 
@@ -2059,17 +1944,8 @@
       }
     }
 
-    function applyEntryToggles() {
-      const blogBtn = elements['blog-entry-btn'];
-      if (blogBtn) {
-        blogBtn.href = CONFIG.blogUrl;
-        blogBtn.style.display = CONFIG.showBlogEntry ? '' : 'none';
-      }
-    }
-
     async function init() {
       cacheElements();
-      applyEntryToggles();
       applyTheme(getThemeMode());
       bindEvents();
       resetCreateForm();
