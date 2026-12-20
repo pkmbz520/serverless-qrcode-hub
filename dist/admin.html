@@ -1,10 +1,20 @@
-
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>管理后台</title>
+  <link href="/daisyui@5.css" rel="stylesheet" type="text/css">
+  <script src="/tailwindcss@4.js"></script>
+  <style>
+    body { min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     .target-text { white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
-    .table-scroll { overflow-x: auto; max-width: 100%; }
+    .table-scroll { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+    .table-scroll table { min-width: 640px; }
   </style>
 </head>
 <body class="bg-base-200 text-base-content">
-  <div id="alertContainer" class="fixed top-4 left-1/2 z-50 flex -translate-x-1/2 flex-col gap-3"></div>
+  <div id="alertContainer" class="fixed top-4 left-1/2 z-50 flex -translate-x-1/2 flex-col gap-3 px-3"></div>
 
   <div class="navbar sticky top-0 z-30 border-b border-base-300 bg-base-100/90 px-4 backdrop-blur">
     <div class="mx-auto flex w-full max-w-7xl items-center justify-between py-3">
@@ -15,7 +25,7 @@
 
   <main class="mx-auto flex w-full max-w-7xl flex-col gap-6 px-3 py-5 sm:px-4">
 
-    <!-- ===== 注册码管理（仅超管） ===== -->
+    <!-- ===== 注册码管理（仅超管/管理员） ===== -->
     <section id="invitePanel" class="hidden card bg-base-100 shadow-sm">
       <div class="card-body gap-5 p-5">
         <div class="flex items-center justify-between">
@@ -42,9 +52,7 @@
         <div class="overflow-x-auto table-scroll">
           <table class="table table-zebra w-full">
             <thead>
-              <tr>
-                <th>注册码</th><th>有效期</th><th>使用次数</th><th>创建时间</th><th>操作</th>
-              </tr>
+              <tr><th>注册码</th><th>有效期</th><th>使用次数</th><th>创建时间</th><th>操作</th></tr>
             </thead>
             <tbody id="invite-list"></tbody>
           </table>
@@ -66,7 +74,7 @@
             <input id="create-target" type="text" class="input input-bordered w-full" placeholder="https://example.com">
           </label>
           <div class="lg:col-span-2">
-            <div class="label-text mb-2">二维码图片（R2 存储，可选）</div>
+            <div class="label-text mb-2">二维码图片（必填，上传到 R2）</div>
             <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
               <button id="create-qr-btn" type="button" class="btn btn-outline btn-primary btn-sm">上传二维码图片</button>
               <input id="create-qr-file" type="file" accept="image/*" class="hidden">
@@ -85,9 +93,7 @@
         <div class="overflow-x-auto table-scroll">
           <table class="table table-zebra w-full">
             <thead>
-              <tr>
-                <th>短链</th><th>目标 URL</th><th>二维码</th><th>归属</th><th>创建时间</th><th>操作</th>
-              </tr>
+              <tr><th>短链</th><th>目标 URL</th><th>二维码</th><th>归属</th><th>创建时间</th><th>操作</th></tr>
             </thead>
             <tbody id="link-list"></tbody>
           </table>
@@ -103,7 +109,7 @@
       <div class="mt-4 grid gap-4">
         <label class="form-control">
           <span class="label-text mb-2">短链名</span>
-          <input id="edit-slug" type="text" class="input input-bordered w-full">
+          <input id="edit-slug" type="text" class="input input-bordered w-full" readonly>
         </label>
         <label class="form-control">
           <span class="label-text mb-2">目标 URL</span>
@@ -127,10 +133,16 @@
 
   <script>
     const $ = (id) => document.getElementById(id);
-    const state = { token: localStorage.getItem('token') || '', role: localStorage.getItem('role') || 'user', editingId: null };
+    const state = {
+      token: localStorage.getItem('token') || '',
+      role: localStorage.getItem('role') || 'user',
+      editingId: null
+    };
 
     function escapeHtml(v) {
-      return String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     function showAlert(message, type = 'error') {
@@ -139,9 +151,13 @@
       el.className = `alert ${cls} shadow-lg`;
       el.innerHTML = `<span>${escapeHtml(message)}</span>`;
       $('alertContainer').appendChild(el);
-      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'all .2s'; setTimeout(() => el.remove(), 220); }, 2600);
+      setTimeout(() => {
+        el.style.opacity = '0'; el.style.transition = 'all .2s';
+        setTimeout(() => el.remove(), 220);
+      }, 2600);
     }
 
+    // 统一请求：自动带 token 鉴权头
     async function api(url, options = {}) {
       const headers = { ...(options.headers || {}) };
       if (state.token) headers['Authorization'] = state.token;
@@ -153,7 +169,8 @@
       });
       if (resp.status === 401 || resp.status === 403) {
         localStorage.removeItem('token');
-        location.href = '/login';
+        localStorage.removeItem('role');
+        location.href = '/login.html';
         throw new Error('登录已失效');
       }
       const data = await resp.json().catch(() => ({}));
@@ -218,10 +235,12 @@
       }
       $('link-list').innerHTML = list.map((item) => `
         <tr>
-          <td><div class="font-mono">/${escapeHtml(item.slug)}</div>
-            <a class="link link-primary text-xs" href="${escapeHtml(shortUrl(item.slug))}" target="_blank">${escapeHtml(shortUrl(item.slug))}</a></td>
+          <td>
+            <div class="font-mono">/${escapeHtml(item.slug)}</div>
+            <a class="link link-primary text-xs" href="${escapeHtml(shortUrl(item.slug))}" target="_blank">${escapeHtml(shortUrl(item.slug))}</a>
+          </td>
           <td class="target-text text-sm">${escapeHtml(item.target)}</td>
-          <td>${item.qr_url ? `<img src="${escapeHtml(item.qr_url)}" class="h-12 w-12 rounded object-cover bg-white">` : '-'}</td>
+          <td>${item.qr_url ? `<img src="${escapeHtml(item.qr_url)}" class="h-12 w-12 rounded bg-white object-cover">` : '-'}</td>
           <td>${escapeHtml(item.owner || '-')}</td>
           <td>${formatTime(item.created_at)}</td>
           <td class="whitespace-nowrap">
@@ -232,14 +251,12 @@
         </tr>`).join('');
     }
 
-    // 图片转 base64 并上传 R2
     function readFileAsBase64(file) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => {
           const dataUrl = reader.result;
-          const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-          resolve(base64);
+          resolve(dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl);
         };
         reader.onerror = () => reject(new Error('读取图片失败'));
         reader.readAsDataURL(file);
@@ -264,6 +281,7 @@
       const target = $('create-target').value.trim();
       const qrUrl = $('create-qr-url').value.trim();
       if (!target) { showAlert('请输入目标 URL'); return; }
+      if (!qrUrl) { showAlert('请先上传二维码图片'); return; }
       await api('/api/link/add', { method: 'POST', body: { slug, target, qr_url: qrUrl } });
       showAlert('添加成功', 'success');
       $('create-slug').value = '';
@@ -284,6 +302,7 @@
       const target = $('edit-target').value.trim();
       const qrUrl = $('edit-qr-url').value.trim();
       if (!target) { showAlert('请输入目标 URL'); return; }
+      if (!qrUrl) { showAlert('二维码图片地址不能为空'); return; }
       await api('/api/link/update', { method: 'POST', body: { id: state.editingId, target, qr_url: qrUrl } });
       showAlert('更新成功', 'success');
       $('edit-modal').close();
@@ -309,10 +328,9 @@
       $('logout-btn').addEventListener('click', () => {
         localStorage.removeItem('token');
         localStorage.removeItem('role');
-        location.href = '/login';
+        location.href = '/login.html';
       });
 
-      // 注册码
       $('invite-load-btn').addEventListener('click', loadInviteCodes);
       $('invite-save-btn').addEventListener('click', saveInviteCode);
       $('invite-list').addEventListener('click', (e) => {
@@ -320,12 +338,10 @@
         if (btn) delInvite(btn.dataset.code);
       });
 
-      // 新建短链
       $('create-qr-btn').addEventListener('click', () => $('create-qr-file').click());
       $('create-qr-file').addEventListener('change', (e) => uploadQr(e.target.files[0], $('create-qr-url')));
       $('create-submit-btn').addEventListener('click', submitCreate);
 
-      // 列表操作（事件委托）
       $('link-list').addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-action]');
         if (!btn) return;
@@ -339,15 +355,14 @@
         }
       });
 
-      // 编辑弹窗
       $('edit-qr-btn').addEventListener('click', () => $('edit-qr-file').click());
       $('edit-qr-file').addEventListener('change', (e) => uploadQr(e.target.files[0], $('edit-qr-url')));
       $('edit-save-btn').addEventListener('click', submitEdit);
     }
 
     async function init() {
-      if (!state.token) { location.href = '/login'; return; }
-      // 超管才显示注册码面板（与后端 is_super 对应）
+      if (!state.token) { location.href = '/login.html'; return; }
+      // 超管 / 管理员才显示注册码面板
       if (state.role === 'super' || state.role === 'admin') {
         $('invitePanel').classList.remove('hidden');
       }
