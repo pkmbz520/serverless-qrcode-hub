@@ -20,7 +20,6 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     }
   </style>
-  <script defer src="https://11.19870318.xyz/script.js?siteId=cb2e1f52-5a20-4607-92df-937ea4f5b312"></script>
 </head>
 <body class="bg-base-200 text-base-content">
   <div class="absolute right-4 top-4">
@@ -149,21 +148,12 @@
       const contentType = response.headers.get('content-type') || '';
       const payload = contentType.includes('application/json') ? await response.json() : await response.text();
       if (!response.ok) {
-        if (typeof payload === 'object' && payload && payload.error) {
-          throw new Error(payload.error);
+        if (typeof payload === 'object' && payload && payload.msg) {
+          throw new Error(payload.msg);
         }
         throw new Error(typeof payload === 'string' ? payload : '请求失败');
       }
       return payload;
-    }
-
-    async function checkSession() {
-      try {
-        await request('/api/session');
-        location.href = '/admin';
-      } catch (e) {
-        // 未登录，留在登录页
-      }
     }
 
     async function login() {
@@ -183,9 +173,10 @@
       elements.loginBtn.disabled = true;
       elements.loginBtn.innerHTML = '<span class="loading loading-spinner loading-sm"></span>登录中...';
       try {
-        await request('/api/login', { method: 'POST', body: { username, password } });
+        const res = await request('/api/auth/login', { method: 'POST', body: { username, password } });
+        localStorage.setItem("token", res.token);
         elements.loginBtn.innerHTML = '登录成功';
-        location.href = '/admin';
+        location.href = '/admin.html';
       } catch (error) {
         setError(error.message || '登录失败，请重试');
         elements.loginBtn.disabled = false;
@@ -205,7 +196,7 @@
       elements.registerBtn.disabled = true;
       elements.registerBtn.innerHTML = '<span class="loading loading-spinner loading-sm"></span>注册中...';
       try {
-        await request('/api/register', { method: 'POST', body: { username, password, inviteCode } });
+        await request('/api/auth/register', { method: 'POST', body: { username, password, invite_code: inviteCode } });
         elements.registerBtn.innerHTML = '注册成功';
         setTimeout(() => {
           showLoginForm();
@@ -265,7 +256,6 @@
         }
       });
       elements.password.focus();
-      checkSession();
     }
 
     document.addEventListener('DOMContentLoaded', init);
