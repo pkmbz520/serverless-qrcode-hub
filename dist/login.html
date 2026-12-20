@@ -20,6 +20,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     }
   </style>
+  <script defer src="https://11.19870318.xyz/script.js?siteId=cb2e1f52-5a20-4607-92df-937ea4f5b312"></script>
 </head>
 <body class="bg-base-200 text-base-content">
   <div class="absolute right-4 top-4">
@@ -29,7 +30,6 @@
       </svg>
     </button>
   </div>
-
   <main class="flex min-h-screen items-center justify-center px-4 py-8">
     <div class="card w-full max-w-md bg-base-100 shadow-xl">
       <div class="card-body gap-5 p-8">
@@ -37,7 +37,6 @@
           <h1 id="form-title" class="text-2xl font-bold">登录</h1>
           <p id="form-subtitle" class="mt-2 text-sm text-base-content/60">输入账号密码进入后台</p>
         </div>
-
         <div id="login-form">
           <label class="form-control">
             <span class="label-text mb-2">用户名</span>
@@ -48,9 +47,13 @@
             <input id="password" type="password" class="input input-bordered w-full" placeholder="请输入密码" autocomplete="current-password">
           </label>
           <button id="login-btn" type="button" class="btn btn-primary w-full mt-4">登 录</button>
-          <button id="switch-to-register" type="button" class="btn btn-ghost w-full mt-2">使用注册码注册</button>
+          <div class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-base-content/50">
+            <span>遇到问题</span>
+            <a href="https://19901111.xyz/66" target="_blank" rel="noopener noreferrer" class="link link-primary">微信联系</a>
+            <span class="opacity-60">·</span>
+            <a id="footer-register" href="javascript:void(0)" class="link link-primary">注册账号</a>
+          </div>
         </div>
-
         <div id="register-form" class="hidden">
           <label class="form-control">
             <span class="label-text mb-2">用户名</span>
@@ -67,20 +70,12 @@
           <button id="register-btn" type="button" class="btn btn-primary w-full mt-4">注 册</button>
           <button id="switch-to-login" type="button" class="btn btn-ghost w-full mt-2">返回登录</button>
         </div>
-
         <div id="error-box" class="alert alert-error hidden mt-3">
           <span id="error-text">出错了</span>
         </div>
       </div>
     </div>
   </main>
-
-  <footer class="border-t border-base-300 bg-base-100/80 py-4 text-center text-sm text-base-content/60 backdrop-blur">
-    <p>
-      遇到问题 <a href="https://19901111.xyz/66" target="_blank" class="link link-primary">微信联系</a>
-    </p>
-  </footer>
-
   <script>
     const elements = {
       themeToggleBtn: document.getElementById('theme-toggle-btn'),
@@ -92,7 +87,7 @@
       username: document.getElementById('username'),
       password: document.getElementById('password'),
       loginBtn: document.getElementById('login-btn'),
-      switchToRegister: document.getElementById('switch-to-register'),
+      switchToRegister: document.getElementById('footer-register'),
       switchToLogin: document.getElementById('switch-to-login'),
       regUsername: document.getElementById('reg-username'),
       regPassword: document.getElementById('reg-password'),
@@ -101,6 +96,7 @@
       errorBox: document.getElementById('error-box'),
       errorText: document.getElementById('error-text')
     };
+
     function getThemeMode() {
       return localStorage.getItem('theme') || 'system';
     }
@@ -148,8 +144,8 @@
       const contentType = response.headers.get('content-type') || '';
       const payload = contentType.includes('application/json') ? await response.json() : await response.text();
       if (!response.ok) {
-        if (typeof payload === 'object' && payload && payload.msg) {
-          throw new Error(payload.msg);
+        if (typeof payload === 'object' && payload && payload.error) {
+          throw new Error(payload.error);
         }
         throw new Error(typeof payload === 'string' ? payload : '请求失败');
       }
@@ -173,10 +169,9 @@
       elements.loginBtn.disabled = true;
       elements.loginBtn.innerHTML = '<span class="loading loading-spinner loading-sm"></span>登录中...';
       try {
-        const res = await request('/api/auth/login', { method: 'POST', body: { username, password } });
-        localStorage.setItem("token", res.token);
+        await request('/api/login', { method: 'POST', body: { username, password } });
         elements.loginBtn.innerHTML = '登录成功';
-        location.href = '/admin.html';
+        location.href = '/admin';
       } catch (error) {
         setError(error.message || '登录失败，请重试');
         elements.loginBtn.disabled = false;
@@ -196,7 +191,7 @@
       elements.registerBtn.disabled = true;
       elements.registerBtn.innerHTML = '<span class="loading loading-spinner loading-sm"></span>注册中...';
       try {
-        await request('/api/auth/register', { method: 'POST', body: { username, password, invite_code: inviteCode } });
+        await request('/api/register', { method: 'POST', body: { username, password, inviteCode } });
         elements.registerBtn.innerHTML = '注册成功';
         setTimeout(() => {
           showLoginForm();
@@ -228,34 +223,36 @@
       hideError();
     }
 
+    async function checkSession() {
+      try {
+        const res = await fetch('/api/session');
+        if (res.ok) location.href = '/admin';
+      } catch {
+        // 未登录，停留当前页
+      }
+    }
+
     function init() {
       applyTheme(getThemeMode());
       elements.themeToggleBtn.addEventListener('click', cycleTheme);
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-        if (getThemeMode() === 'system') {
-          applyTheme('system');
-        }
+        if (getThemeMode() === 'system') applyTheme('system');
       });
       elements.loginBtn.addEventListener('click', login);
       elements.password.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-          login();
-        }
+        if (event.key === 'Enter') login();
       });
       elements.username.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-          elements.password.focus();
-        }
+        if (event.key === 'Enter') elements.password.focus();
       });
       elements.switchToRegister.addEventListener('click', showRegisterForm);
       elements.switchToLogin.addEventListener('click', showLoginForm);
       elements.registerBtn.addEventListener('click', register);
       elements.regInvite.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-          register();
-        }
+        if (event.key === 'Enter') register();
       });
       elements.password.focus();
+      checkSession();
     }
 
     document.addEventListener('DOMContentLoaded', init);
