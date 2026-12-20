@@ -222,7 +222,7 @@ async function handleRedirect(req, env) {
   return Response.redirect(link.target, 302);
 }
 
-// 主入口 + 全局捕获
+// 主入口 + 全局捕获加固
 export default {
   async fetch(request, env) {
     try {
@@ -238,13 +238,14 @@ export default {
         if (env.ASSETS) {
           return env.ASSETS.fetch(request);
         } else {
-          return new Response("Assets 未绑定，无法返回页面。请配置 Workers Assets，或者改用内置页面返回。", { status: 200 });
+          return new Response("Assets 未绑定，无法返回页面。请配置 Workers Assets。", { status: 200 });
         }
       }
 
       return handleRedirect(request, env);
     } catch (err) {
-      return new Response(`Worker Error: ${err.message}\n${err.stack}`, { status: 500 });
+      console.error("Worker catch error:", err);
+      return new Response(`Worker Error: ${err.message}\nStack: ${err.stack}`, { status: 500 });
     }
   }
 };
