@@ -793,9 +793,15 @@ async function handleApi(request, env, ctx, url, path) {
     try {
       const body = await readRequestJson(request);
       const code = String(body.code || '').trim().toUpperCase();
+
       let expiresAtRaw = body.expiresAt;
-      const expiresAt = (expiresAtRaw === null || expiresAtRaw === '') ? null : normalizeExpiry(expiresAtRaw);
+      let expiresAt = null;
+      if (expiresAtRaw !== null && expiresAtRaw !== '' ) {
+        expiresAt = normalizeExpiry(expiresAtRaw);
+      }
+
       const enabled = normalizeBoolean(body.enabled, true);
+
       let accountDaysRaw = body.accountDays;
       let accountDays = null;
       if(accountDaysRaw !== null && accountDaysRaw !== '' ){
@@ -804,7 +810,9 @@ async function handleApi(request, env, ctx, url, path) {
           accountDays = num;
         }
       }
+
       if (!code) throw new AppError('邀请码不能为空');
+
       await DB.prepare(`
         INSERT OR REPLACE INTO invite_codes (code, enabled, expires_at, account_days, used_by, used_at)
         VALUES (?, ?, ?, ?, NULL, NULL)
@@ -824,6 +832,23 @@ async function handleApi(request, env, ctx, url, path) {
       ORDER BY c.code
     `).all();
     return json(rows.results || []);
+  }
+
+  if (path === 'api/invite-code/delete' && request.method === 'POST') {
+    if (!isAdmin) return json({ error: '需要管理员权限' }, 403);
+    try {
+      const body = await readRequestJson(request);
+      const code = String(body.code || '').trim().toUpperCase();
+      if (!code) throw new AppError('邀请码不能为空');
+
+      const exists = await DB.prepare('SELECT code FROM invite_codes WHERE code = ?').bind(code).first();
+      if (!exists) throw new AppError('邀请码不存在', 404, 'NOT_FOUND');
+
+      await DB.prepare('DELETE FROM invite_codes WHERE code = ?').bind(code).run();
+      return json({ success: true, code });
+    } catch (err) {
+      return errorResponse(err);
+    }
   }
 
   try {
